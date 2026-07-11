@@ -50,8 +50,7 @@
   .field{margin-bottom:16px;}
   .field label{display:block; font-size:13px; color:var(--ink-soft); font-weight:600; margin-bottom:6px;}
   .field input[type=number],.field input[type=text]{width:100%; padding:14px 16px; border-radius:14px; border:2px solid var(--sky-deep); font-family:'Kanit',sans-serif; font-size:18px; font-weight:600; color:var(--ink); background:var(--sky);}
-  .field input:focus{outline:none; border-color:var(--sun);}
-  .switch-row{display:flex; align-items:center; justify-content:space-between; padding:14px 16px; background:var(--sky); border-radius:16px; margin-bottom:14px;}
+  .field input:focus{outline:none; border-color:var(--sun);}\n  .switch-row{display:flex; align-items:center; justify-content:space-between; padding:14px 16px; background:var(--sky); border-radius:16px; margin-bottom:14px;}
   .switch-row .txt{font-size:14px; font-weight:600;}
   .switch-row .sub{font-size:12px; color:var(--ink-soft); font-weight:400; margin-top:2px;}
   .switch{width:50px; height:30px; border-radius:20px; background:#C9D3E0; position:relative; cursor:pointer; flex-shrink:0; margin-left:14px; transition:background .15s;}
@@ -84,11 +83,11 @@
 
 <script type="module">
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-app.js";
-import { getFirestore, doc, getDoc, setDoc } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-firestore.js";
+import { getFirestore, doc, getDoc, setDoc, onSnapshot } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-firestore.js";
 
-// คอนฟิกจาก Firebase Project ของคุณ (หน้าจอภาพที่ 2)
+// แก้ไข API Key และชื่อตัวแปรใหญ่-เล็กให้ตรงตามระบบ Firebase จริงเรียบร้อยแล้ว
 const firebaseConfig = {
-  apiKey: "AIzaSyDly4se6JEcyZaHbTuM7b6p8-5WCYfeySM",
+  apiKey: "AIzaSyDLY4se6JEcyZaHBTuM7b6p8-5WCYfeySM",
   authDomain: "screen-time-guard.firebaseapp.com",
   projectId: "screen-time-guard",
   storageBucket: "screen-time-guard.firebasestorage.app",
@@ -97,7 +96,6 @@ const firebaseConfig = {
   measurementId: "G-P8XNJB83Y5"
 };
 
-// เริ่มต้นโปรเจกต์และเชื่อมต่อฐานข้อมูล
 const app = initializeApp(firebaseConfig);
 const db = getFirestore(app);
 
@@ -108,7 +106,6 @@ let pinBuffer='', pinContext=null;
 let currentScreen='loading';
 let obStep='welcome', obBuffer='', obFirstPin='';
 let roleClaimBuffer='';
-let editActivities=false;
 let customReqLabel='', customReqMin=15;
 
 const DEFAULT_ACTIVITIES=[
@@ -122,42 +119,32 @@ function todayStr(){const d=new Date(); return d.getFullYear()+'-'+String(d.getM
 function defaultConfig(){return {setupDone:false,pin:'',dailyLimitMinutes:60,enabled:true,activities:DEFAULT_ACTIVITIES.slice()};}
 function defaultDaystate(){return {date:todayStr(),usedSeconds:0,bonusSeconds:0,requests:[]};}
 
-// ปรับปรุงฟังก์ชันบันทึกข้อมูลย้ายจาก window.storage มาใช้ Firebase และ LocalStorage
+// ปรับปรุง Path สู่ฐานข้อมูลส่วนกลางให้รวมศูนย์ที่คอลเลกชัน "app_state" เพื่อไม่ให้โค้ดขัดกันเอง
 async function getShared(key, def) {
   try {
-    const docRef = doc(db, "app_data", key);
+    const docRef = doc(db, "app_state", key);
     const docSnap = await getDoc(docRef);
-    if (docSnap.exists()) {
-      return docSnap.data().value ? JSON.parse(docSnap.data().value) : def;
-    } else {
-      return def;
-    }
+    return docSnap.exists() && docSnap.data().value ? JSON.parse(docSnap.data().value) : def;
   } catch (e) {
-    console.error("ดึงข้อมูลจาก Cloud ล้มเหลว ใช้ค่าเริ่มต้น:", e);
+    console.error("Firebase Read Error:", e);
     return def;
   }
 }
 
 async function setShared(key, val) {
   try {
-    const docRef = doc(db, "app_data", key);
+    const docRef = doc(db, "app_state", key);
     await setDoc(docRef, { value: JSON.stringify(val) }, { merge: true });
   } catch (e) {
-    console.error("บันทึกข้อมูลไปยัง Cloud ล้มเหลว:", e);
+    console.error("Firebase Write Error:", e);
   }
 }
 
 async function getLocal(key, def) {
-  try {
-    const r = localStorage.getItem(key);
-    return r ? JSON.parse(r) : def;
-  } catch (e) { return def; }
+  try { const r = localStorage.getItem(key); return r ? JSON.parse(r) : def; } catch (e) { return def; }
 }
-
 async function setLocal(key, val) {
-  try {
-    localStorage.setItem(key, JSON.stringify(val));
-  } catch (e) {}
+  try { localStorage.setItem(key, JSON.stringify(val)); } catch (e) {}
 }
 
 function rolloverDaystate(ds){
@@ -176,30 +163,39 @@ async function init(){
   role = await getLocal(ROLE_KEY,null);
   config = await getShared(CONFIG_KEY, defaultConfig());
   daystate = rolloverDaystate(await getShared(DAYSTATE_KEY, defaultDaystate()));
+  
   if(!role){ currentScreen='roleSelect'; render(); return; }
   currentScreen = !config.setupDone ? 'onboarding' : (role==='child' ? 'home' : 'parentHome');
   render();
+  
   if(role==='child') startChildLoops();
   if(role==='parent') startParentLoops();
 }
 
 function startChildLoops(){
   stopLoops();
-  tickHandle=setInterval(async ()=>{
+  tickHandle=setInterval(()=>{
     daystate = rolloverDaystate(daystate);
     if(config.enabled && !isLocked() && document.visibilityState==='visible'){ localDelta+=1; }
     render(true);
   },1000);
+  
+  onSnapshot(doc(db, "app_state", CONFIG_KEY), (snapshot) => {
+    if(snapshot.exists()) { config = JSON.parse(snapshot.data().value); render(); }
+  });
   syncHandle=setInterval(syncChild,5000);
 }
+
 function startParentLoops(){
   stopLoops();
-  syncHandle=setInterval(async ()=>{
-    config = await getShared(CONFIG_KEY, config);
-    daystate = rolloverDaystate(await getShared(DAYSTATE_KEY, daystate));
-    if(currentScreen==='parentHome'||currentScreen==='requests') render();
-  },12000);
+  onSnapshot(doc(db, "app_state", CONFIG_KEY), (snapshot) => {
+    if(snapshot.exists()) { config = JSON.parse(snapshot.data().value); render(); }
+  });
+  onSnapshot(doc(db, "app_state", DAYSTATE_KEY), (snapshot) => {
+    if(snapshot.exists()) { daystate = rolloverDaystate(JSON.parse(snapshot.data().value)); render(); }
+  });
 }
+
 function stopLoops(){ if(tickHandle) clearInterval(tickHandle); if(syncHandle) clearInterval(syncHandle); }
 
 async function syncChild(){
@@ -208,21 +204,24 @@ async function syncChild(){
   localDelta=0;
   daystate = fresh;
   await setShared(DAYSTATE_KEY, daystate);
-  const freshCfg = await getShared(CONFIG_KEY, config);
-  config = freshCfg;
+  config = await getShared(CONFIG_KEY, config);
   render();
 }
+
 async function pushDaystate(mutator){
   let fresh = rolloverDaystate(await getShared(DAYSTATE_KEY, daystate));
   mutator(fresh);
   daystate = fresh;
   await setShared(DAYSTATE_KEY, daystate);
+  render();
 }
+
 async function pushConfig(mutator){
   let fresh = await getShared(CONFIG_KEY, config);
   mutator(fresh);
   config = fresh;
   await setShared(CONFIG_KEY, config);
+  render();
 }
 
 document.addEventListener('visibilitychange', ()=>{ if(document.visibilityState==='hidden' && role==='child') syncChild(); });
@@ -315,7 +314,6 @@ function screenRoleSelect(){
       <div class="ttl">👨‍👩‍👧 โทรศัพท์ผู้ปกครอง</div>
       <div class="muted">ควบคุม/อนุมัติเวลาเพิ่มจากระยะไกล</div>
     </div>
-    <p class="muted" style="font-size:12px;">เลือกได้ทั้งสองอย่างบนคนละเครื่อง ข้อมูลจะซิงค์กันอัตโนมัติ</p>
   </div>`;
 }
 function bindRoleSelect(){
@@ -327,8 +325,7 @@ function bindRoleSelect(){
 }
 function screenRoleClaimPin(){
   return `<div class="center" style="margin-bottom:6px;">
-    <div class="eyebrow">ยืนยันตัวตน</div><h2>ใส่รหัสผ่านผู้ปกครอง</h2>
-    <p class="muted">เพื่อเปิดโหมดควบคุมจากโทรศัพท์นี้</p></div>
+    <div class="eyebrow">ยืนยันตัวตน</div><h2>ใส่รหัสผ่านผู้ปกครอง</h2></div>
     <div class="pin-dots">${[0,1,2,3].map(i=>`<div class="pin-dot ${roleClaimBuffer.length>i?'filled':''}"></div>`).join('')}</div>
     ${keypadHtml()}
     <button class="btn btn-ghost" id="btnCancelClaim" style="margin-top:16px;">ยกเลิก</button>`;
@@ -341,26 +338,25 @@ function bindRoleClaimPin(){
   document.getElementById('btnCancelClaim').onclick=()=>{ roleClaimBuffer=''; goto('roleSelect'); };
 }
 
-/* ---------- onboarding (shared, either device) ---------- */
+/* ---------- onboarding ---------- */
 function screenOnboarding(){
   if(obStep==='welcome'){
     return `<div class="stack"><div class="eyebrow">ตั้งค่าเริ่มต้น</div>
       <h2>สวัสดีคุณผู้ปกครอง 👋</h2>
-      <p class="muted">มาตั้งค่า "พลังหน้าจอ" กันก่อนนะคะ เริ่มจากตั้งรหัสผ่านผู้ปกครองก่อน</p>
+      <p class="muted">มาตั้งค่าเริ่มต้นระบบร่วมกันก่อนค่ะ</p>
       <button class="btn btn-primary" id="btnStartOb">เริ่มตั้งค่า</button></div>`;
   }
   if(obStep==='pin1'){
     return `<div class="center" style="margin-bottom:6px;"><div class="eyebrow">ขั้นตอนที่ 1</div>
-      <h2>ตั้งรหัสผ่านผู้ปกครอง</h2><p class="muted">กดตัวเลข 4 หลักที่จำได้ง่าย</p></div>
+      <h2>ตั้งรหัสผ่านผู้ปกครอง</h2><p class="muted">กดตัวเลข 4 หลักเพื่อควบคุมระบบ</p></div>
       <div class="pin-dots">${[0,1,2,3].map(i=>`<div class="pin-dot ${obBuffer.length>i?'filled':''}"></div>`).join('')}</div>${keypadHtml()}`;
   }
   if(obStep==='pin2'){
     return `<div class="center" style="margin-bottom:6px;"><div class="eyebrow">ขั้นตอนที่ 2</div>
-      <h2>ยืนยันรหัสอีกครั้ง</h2><p class="muted">กดรหัสเดิมซ้ำอีกรอบ</p></div>
+      <h2>ยืนยันรหัสอีกครั้ง</h2></div>
       <div class="pin-dots">${[0,1,2,3].map(i=>`<div class="pin-dot ${obBuffer.length>i?'filled':''}"></div>`).join('')}</div>${keypadHtml()}`;
   }
   return `<div class="stack"><div class="eyebrow">ขั้นตอนที่ 3</div><h2>จำกัดเวลาหน้าจอต่อวัน</h2>
-    <p class="muted">ตั้งจำนวนนาทีที่อนุญาตให้เล่นต่อวัน (แก้ไขทีหลังได้)</p>
     <div class="field"><label>นาทีต่อวัน</label><input type="number" inputmode="numeric" id="limitInput" value="60"></div>
     <button class="btn btn-primary" id="btnFinishSetup">เริ่มใช้งาน</button></div>`;
 }
@@ -370,14 +366,14 @@ function bindOnboarding(){
   if(obStep==='pin2'){
     bindKeypadInto({get:()=>obBuffer,set:v=>obBuffer=v},(val)=>{
       if(val===obFirstPin){ obStep='limit'; render(); }
-      else{ alert('รหัสไม่ตรงกัน ลองใหม่นะคะ'); obStep='pin1'; obFirstPin=''; render(); }
+      else{ alert('รหัสไม่ตรงกัน เอาใหม่นะคะ'); obStep='pin1'; obFirstPin=''; render(); }
     });
     return;
   }
   document.getElementById('btnFinishSetup').onclick=async ()=>{
     const lim=parseInt(document.getElementById('limitInput').value,10);
-    if(!lim||lim<5){ alert('กรุณาระบุเวลาอย่างน้อย 5 นาที'); return; }
-    await pushConfig(c=>{ c.pin=obFirstPin; c.dailyLimitMinutes=lim; c.setupDone=true; if(!c.activities) c.activities=DEFAULT_ACTIVITIES.slice(); });
+    if(!lim||lim<5){ alert('ระบุเวลาอย่างน้อย 5 นาทีนะคะ'); return; }
+    await pushConfig(c=>{ c.pin=obFirstPin; c.dailyLimitMinutes=lim; c.setupDone=true; c.activities=DEFAULT_ACTIVITIES.slice(); });
     currentScreen = role==='child' ? 'home' : 'parentHome';
     render();
     if(role==='child') startChildLoops(); else startParentLoops();
@@ -387,33 +383,27 @@ function bindOnboarding(){
 /* ---------- child: home ---------- */
 function screenHome(){
   const pending=daystate.requests.filter(r=>r.status==='pending').length;
-  return `<div class="top-row"><div><div class="eyebrow">พลังหน้าจอ</div><h2 style="font-size:20px;">วันนี้เหลือเวลาเท่าไหร่นะ?</h2></div>
+  return `<div class="top-row"><div><div class="eyebrow">พลังหน้าจอ</div><h2 style="font-size:20px;">วันนี้เหลือเวลาเท่าไหร่?</h2></div>
     <div class="row" style="width:auto; gap:8px;">
-      <button class="icon-btn" id="btnRequests" title="คำขอเวลาเพิ่ม">🔔${pending>0?`<span class="badge">${pending}</span>`:''}</button>
-      <button class="icon-btn" id="btnSettings" title="ตั้งค่า">⚙️</button></div></div>
-  ${!config.enabled?`<div class="banner">⏸️ ปิดการจำกัดเวลาอยู่ (โหมดผู้ปกครองใช้งาน)</div>`:''}
+      <button class="icon-btn" id="btnRequests">🔔${pending>0?`<span class="badge">${pending}</span>`:''}</button>
+      <button class="icon-btn" id="btnSettings">⚙️</button></div></div>
+  ${!config.enabled?`<div class="banner">⏸️ ระบบล็อกปิดอยู่ (โหมดผู้ปกครอง)</div>`:''}
   <div class="gauge-wrap">${gaugeSvg()}
     <div class="gauge-time" id="gaugeTime">${fmt(remaining())}</div>
     <div class="gauge-label">${config.enabled?'เวลาที่เหลือวันนี้':'ระบบจำกัดเวลาถูกปิดอยู่'}</div>
     ${daystate.bonusSeconds>0?`<div class="pill">⭐ ได้เวลาโบนัสวันนี้ +${Math.round(daystate.bonusSeconds/60)} นาที</div>`:''}
-    ${!config.enabled?`<button class="btn btn-success" id="btnQuickEnable" style="margin-top:16px;">▶️ เปิดระบบจำกัดเวลา</button>`:''}
   </div>
-  <button class="btn btn-secondary" id="btnActivities">⭐ ทำกิจกรรม ขอเวลาเพิ่ม</button>
-  <div class="foot-link"><a id="btnSyncNow">ซิงค์ข้อมูลตอนนี้</a></div>`;
+  <button class="btn btn-secondary" id="btnActivities">⭐ ทำกิจกรรม ขอเวลาเพิ่ม</button>`;
 }
 function bindHome(){
   document.getElementById('btnSettings').onclick=()=>requirePin('เข้าสู่การตั้งค่า',()=>goto('settings'));
   document.getElementById('btnRequests').onclick=()=>requirePin('ดูคำขอเวลาเพิ่ม',()=>goto('requests'));
   document.getElementById('btnActivities').onclick=()=>goto('activities');
-  document.getElementById('btnSyncNow').onclick=async ()=>{ await syncChild(); };
-  const q=document.getElementById('btnQuickEnable');
-  if(q) q.onclick=async ()=>{ await pushConfig(c=>c.enabled=true); render(); };
 }
 
 function screenLocked(){
   return `<div class="locked-face"><div style="font-size:64px;">😴</div>
-    <h2 style="margin-top:10px;">หมดเวลาหน้าจอวันนี้แล้วนะ</h2>
-    <p class="muted center">ไปทำกิจกรรมอื่นกันเถอะ พรุ่งนี้มาเล่นใหม่ได้ค่ะ</p></div>
+    <h2 style="margin-top:10px;">หมดเวลาหน้าจอวันนี้แล้วค่ะ</h2></div>
     <button class="btn btn-secondary" id="btnAskActivity">⭐ ทำกิจกรรม ขอเวลาเพิ่ม</button>
     <button class="btn btn-ghost" id="btnParentUnlock" style="margin-top:14px;">ผู้ปกครองปลดล็อค</button>`;
 }
@@ -438,7 +428,7 @@ function requirePin(purpose,onSuccess){ pinBuffer=''; pinContext={purpose,onSucc
 
 function screenSettings(){
   return `<div class="back-link" id="btnBack">← กลับ</div><h2 style="margin-bottom:18px;">ตั้งค่า (ผู้ปกครอง)</h2>
-    <div class="switch-row"><div><div class="txt">เปิดใช้งานจำกัดเวลา</div><div class="sub">ปิดชั่วคราวเมื่อผู้ปกครองต้องใช้ iPad ทำงาน</div></div>
+    <div class="switch-row"><div><div class="txt">เปิดใช้งานจำกัดเวลา</div></div>
       <div class="switch ${config.enabled?'on':''}" id="switchEnabled"><div class="knob"></div></div></div>
     <div class="field"><label>จำกัดเวลาหน้าจอต่อวัน (นาที)</label><input type="number" inputmode="numeric" id="limitInputEdit" value="${config.dailyLimitMinutes}"></div>
     <button class="btn btn-secondary" id="btnSaveLimit">บันทึกเวลาจำกัด</button>
@@ -446,778 +436,41 @@ function screenSettings(){
     <button class="btn btn-secondary" id="btnManageAct">📝 จัดการรายการกิจกรรม</button>
     <div class="divider"></div>
     <button class="btn btn-success" id="btnAddBonus">➕ เพิ่มเวลาให้วันนี้ 10 นาที</button>
-    <div class="divider"></div>
-    <button class="btn btn-secondary" id="btnResetToday">รีเซ็ตเวลาที่ใช้วันนี้เป็น 0</button>
-    <div class="divider"></div>
-    <button class="btn btn-ghost" id="btnChangePin">เปลี่ยนรหัสผ่าน</button>`;
+    <button class="btn btn-secondary" id="btnResetToday" style="margin-top:10px;">รีเซ็ตเวลาที่ใช้วันนี้เป็น 0</button>`;
 }
 function bindSettings(){
   document.getElementById('btnBack').onclick=()=>goto('home');
-  document.getElementById('switchEnabled').onclick=async ()=>{ await pushConfig(c=>c.enabled=!c.enabled); render(); };
+  document.getElementById('switchEnabled').onclick=async ()=>{ await pushConfig(c=>c.enabled=!c.enabled); };
   document.getElementById('btnSaveLimit').onclick=async ()=>{
     const v=parseInt(document.getElementById('limitInputEdit').value,10);
-    if(!v||v<5){ alert('กรุณาระบุเวลาอย่างน้อย 5 นาที'); return; }
-    await pushConfig(c=>c.dailyLimitMinutes=v); alert('บันทึกแล้วค่ะ'); render();
+    if(!v||v<5){ alert('ระบุเวลาอย่างน้อย 5 นาทีค่ะ'); return; }
+    await pushConfig(c=>c.dailyLimitMinutes=v); alert('บันทึกสำเร็จเรียบร้อยค่ะ');
   };
-  document.getElementById('btnManageAct').onclick=()=>{ editActivities=false; goto('manageActivities'); };
-  document.getElementById('btnAddBonus').onclick=async ()=>{ await pushDaystate(d=>d.bonusSeconds+=10*60); render(); };
-  document.getElementById('btnResetToday').onclick=async ()=>{ await pushDaystate(d=>d.usedSeconds=0); localDelta=0; render(); };
-  document.getElementById('btnChangePin').onclick=async ()=>{
-    const p1=prompt('ตั้งรหัสใหม่ (4 หลัก)');
-    if(!p1||!/^\d{4}$/.test(p1)){ if(p1!==null) alert('กรุณาใส่รหัส 4 หลัก'); return; }
-    await pushConfig(c=>c.pin=p1); alert('เปลี่ยนรหัสแล้วค่ะ');
-  };
+  document.getElementById('btnManageAct').onclick=()=>{ goto('manageActivities'); };
+  document.getElementById('btnAddBonus').onclick=async ()=>{ await pushDaystate(d=>d.bonusSeconds+=10*60); };
+  document.getElementById('btnResetToday').onclick=async ()=>{ await pushDaystate(d=>d.usedSeconds=0); localDelta=0; alert('รีเซ็ตเวลาแล้วค่ะ'); };
 }
 
 function screenRequests(){
   const list=daystate.requests.slice().reverse();
   return `<div class="back-link" id="btnBack">← กลับ</div><h2 style="margin-bottom:18px;">คำขอเวลาเพิ่ม</h2>
-    ${list.length===0?`<p class="muted">ยังไม่มีคำขอในวันนี้</p>`:list.map(r=>`
+    ${list.length===0?`<p class="muted">ยังไม่มีคำขอในวันนี้ค่ะ</p>`:list.map(r=>`
     <div class="req-item"><div class="txt">${r.label} <span style="color:var(--grass);">+${r.minutes} นาที</span></div>
       ${r.status==='pending'?`<div class="row"><button class="btn btn-success" data-approve="${r.id}">✔ อนุมัติ</button><button class="btn btn-danger" data-deny="${r.id}">✕ ปฏิเสธ</button></div>`
         :`<div class="muted" style="font-size:12px;">${r.status==='approved'?'✅ อนุมัติแล้ว':'❌ ปฏิเสธแล้ว'}</div>`}</div>`).join('')}`;
 }
 function bindRequests(){
-  document.getElementById('btnBack').onclick=()=>goto('home');
+  document.getElementById('btnBack').onclick=()=>goto(role==='parent'?'parentHome':'home');
   document.querySelectorAll('[data-approve]').forEach(b=>{
-    b.onclick=async ()=>{ const id=b.dataset.approve; await pushDaystate(d=>{ const r=d.requests.find(x=>x.id===id); if(r){r.status='approved'; d.bonusSeconds+=r.minutes*60;} }); render(); };
+    b.onclick=async ()=>{ const id=b.dataset.approve; await pushDaystate(d=>{ const r=d.requests.find(x=>x.id===id); if(r){r.status='approved'; d.bonusSeconds+=r.minutes*60;} }); };
   });
   document.querySelectorAll('[data-deny]').forEach(b=>{
-    b.onclick=async ()=>{ const id=b.dataset.deny; await pushDaystate(d=>{ const r=d.requests.find(x=>x.id===id); if(r) r.status='denied'; }); render(); };
+    b.onclick=async ()=>{ const id=b.dataset.deny; await pushDaystate(d=>{ const r=d.requests.find(x=>x.id===id); if(r) r.status='denied'; }); };
   });
 }
 
 function screenActivities(){
   const acts = config.activities && config.activities.length ? config.activities : DEFAULT_ACTIVITIES;
-  return `<div class="back-link" id="btnBack">← กลับ</div><h2 style="margin-bottom:6px;">ทำกิจกรรมนี้แล้วขอเวลาเพิ่ม</h2>
-    <p class="muted" style="margin-bottom:16px;">ทำเสร็จแล้วกดขอเลย ผู้ปกครองจะเห็นในโทรศัพท์แล้วอนุมัติค่ะ</p>
+  return `<div class="back-link" id="btnBack">← กลับ</div><h2 style="margin-bottom:6px;">ทำกิจกรรมเพื่อขอเวลาเพิ่ม</h2>
     ${acts.map(a=>`<div class="activity"><div class="txt">${a.label}</div>
-      <button class="btn btn-secondary" style="width:auto; padding:10px 16px;" data-req="${a.id}">ขอ +${a.minutes} นาที</button></div>`).join('')}
-    <div class="divider"></div>
-    <div class="field"><label>หรือพิมพ์กิจกรรมเอง</label>
-      <input type="text" id="customLabel" placeholder="เช่น ล้างจาน" value="${customReqLabel}"></div>
-    <div class="field"><label>ขอเวลาเพิ่ม (นาที)</label>
-      <input type="number" inputmode="numeric" id="customMin" value="${customReqMin}"></div>
-    <button class="btn btn-secondary" id="btnCustomReq">ส่งคำขอกิจกรรมนี้</button>`;
-}
-function bindActivities(){
-  document.getElementById('btnBack').onclick=()=>goto(isLocked()?'locked':'home');
-  document.querySelectorAll('[data-req]').forEach(b=>{
-    b.onclick=async ()=>{
-      const acts=config.activities&&config.activities.length?config.activities:DEFAULT_ACTIVITIES;
-      const a=acts.find(x=>x.id===b.dataset.req);
-      await pushDaystate(d=>d.requests.push({id:'r'+Date.now(),label:a.label,minutes:a.minutes,status:'pending'}));
-      alert('ส่งคำขอแล้ว รอผู้ปกครองอนุมัตินะคะ ⭐');
-      goto(isLocked()?'locked':'home');
-    };
-  });
-  document.getElementById('btnCustomReq').onclick=async ()=>{
-    const label=document.getElementById('customLabel').value.trim();
-    const mins=parseInt(document.getElementById('customMin').value,10);
-    if(!label){ alert('กรุณาพิมพ์ชื่อกิจกรรม'); return; }
-    if(!mins||mins<1){ alert('กรุณาระบุนาทีที่ต้องการ'); return; }
-    await pushDaystate(d=>d.requests.push({id:'r'+Date.now(),label,minutes:mins,status:'pending'}));
-    customReqLabel=''; customReqMin=15;
-    alert('ส่งคำขอแล้ว รอผู้ปกครองอนุมัตินะคะ ⭐');
-    goto(isLocked()?'locked':'home');
-  };
-}
-
-/* ---------- parent phone dashboard ---------- */
-function screenParentHome(){
-  const pending=daystate.requests.filter(r=>r.status==='pending').length;
-  return `<div class="top-row"><div><div class="eyebrow">โหมดควบคุม</div><h2 style="font-size:20px;">แดชบอร์ดผู้ปกครอง</h2></div>
-    <button class="icon-btn" id="btnRefreshP" title="รีเฟรช">🔄</button></div>
-    <div class="banner blue">📱 ไอแพดเหลือเวลา ${fmt(remaining())} วันนี้</div>
-    <div class="switch-row"><div><div class="txt">เปิดใช้งานจำกัดเวลา</div><div class="sub">ปิดเมื่อผู้ปกครองต้องใช้ iPad ทำงาน</div></div>
-      <div class="switch ${config.enabled?'on':''}" id="switchEnabledP"><div class="knob"></div></div></div>
-    <button class="btn btn-secondary" id="btnGoRequestsP" style="position:relative;">🔔 คำขอเวลาเพิ่ม ${pending>0?`<span class="badge" style="position:static; margin-left:6px;">${pending}</span>`:''}</button>
-    <div class="divider"></div>
-    <div class="field"><label>จำกัดเวลาหน้าจอต่อวัน (นาที)</label><input type="number" inputmode="numeric" id="limitInputP" value="${config.dailyLimitMinutes}"></div>
-    <button class="btn btn-secondary" id="btnSaveLimitP">บันทึกเวลาจำกัด</button>
-    <div class="divider"></div>
-    <button class="btn btn-secondary" id="btnManageActP">📝 จัดการรายการกิจกรรม</button>
-    <div class="divider"></div>
-    <button class="btn btn-success" id="btnAddBonusP">➕ เพิ่มเวลาให้วันนี้ 10 นาที</button>
-    <button class="btn btn-secondary" id="btnResetTodayP" style="margin-top:10px;">รีเซ็ตเวลาที่ใช้วันนี้เป็น 0</button>
-    <div class="divider"></div>
-    <button class="btn btn-ghost" id="btnChangePinP">เปลี่ยนรหัสผ่าน</button>
-    <div class="foot-link"><a id="btnSwitchToChild">เปลี่ยนอุปกรณ์นี้เป็นไอแพดของลูก</a></div>`;
-}
-function bindParentHome(){
-  document.getElementById('btnRefreshP').onclick=async ()=>{
-    config=await getShared(CONFIG_KEY,config); daystate=rolloverDaystate(await getShared(DAYSTATE_KEY,daystate)); render();
-  };
-  document.getElementById('switchEnabledP').onclick=async ()=>{ await pushConfig(c=>c.enabled=!c.enabled); render(); };
-  document.getElementById('btnGoRequestsP').onclick=()=>goto('requests');
-  document.getElementById('btnSaveLimitP').onclick=async ()=>{
-    const v=parseInt(document.getElementById('limitInputP').value,10);
-    if(!v||v<5){ alert('กรุณาระบุเวลาอย่างน้อย 5 นาที'); return; }
-    await pushConfig(c=>c.dailyLimitMinutes=v); alert('บันทึกแล้วค่ะ'); render();
-  };
-  document.getElementById('btnManageActP').onclick=()=>{ editActivities=false; goto('manageActivities'); };
-  document.getElementById('btnAddBonusP').onclick=async ()=>{ await pushDaystate(d=>d.bonusSeconds+=10*60); render(); };
-  document.getElementById('btnResetTodayP').onclick=async ()=>{ await pushDaystate(d=>d.usedSeconds=0); render(); };
-  document.getElementById('btnChangePinP').onclick=async ()=>{
-    const p1=prompt('ตั้งรหัสใหม่ (4 หลัก)');
-    if(!p1||!/^\d{4}$/.test(p1)){ if(p1!==null) alert('กรุณาใส่รหัส 4 หลัก'); return; }
-    await pushConfig(c=>c.pin=p1); alert('เปลี่ยนรหัสแล้วค่ะ');
-  };
-  document.getElementById('btnSwitchToChild').onclick=async ()=>{ role='child'; await setLocal(ROLE_KEY,role); init(); };
-}
-
-/* screens that both roles reach share the requests screen; route back target depends on role */
-const _origBindRequestsBack = null;
-
-/* ---------- manage activities (parent-editable list) ---------- */
-function screenManageActivities(){
-  const acts = config.activities || [];
-  return `<div class="back-link" id="btnBack">← กลับ</div><h2 style="margin-bottom:6px;">จัดการรายการกิจกรรม</h2>
-    <p class="muted" style="margin-bottom:16px;">รายการนี้จะแสดงให้ลูกเลือกตอนขอเวลาเพิ่ม</p>
-    ${acts.map(a=>`<div class="activity"><div class="txt">${a.label} <span style="color:var(--grass); font-weight:700;">+${a.minutes} นาที</span></div>
-      <button class="icon-mini" data-del="${a.id}">🗑️</button></div>`).join('')}
-    ${acts.length===0?'<p class="muted">ยังไม่มีรายการ เพิ่มด้านล่างได้เลยค่ะ</p>':''}
-    <div class="divider"></div>
-    <div class="field"><label>ชื่อกิจกรรมใหม่</label><input type="text" id="newActLabel" placeholder="เช่น รดน้ำต้นไม้"></div>
-    <div class="field"><label>ให้เวลาเพิ่ม (นาที)</label><input type="number" inputmode="numeric" id="newActMin" value="10"></div>
-    <button class="btn btn-primary" id="btnAddAct">➕ เพิ่มกิจกรรม</button>`;
-}
-function bindManageActivities(){
-  document.getElementById('btnBack').onclick=()=>goto(role==='parent'?'parentHome':'settings');
-  document.querySelectorAll('[data-del]').forEach(b=>{
-    b.onclick=async ()=>{ const id=b.dataset.del; await pushConfig(c=>{ c.activities=(c.activities||[]).filter(a=>a.id!==id); }); render(); };
-  });
-  document.getElementById('btnAddAct').onclick=async ()=>{
-    const label=document.getElementById('newActLabel').value.trim();
-    const mins=parseInt(document.getElementById('newActMin').value,10);
-    if(!label){ alert('กรุณาพิมพ์ชื่อกิจกรรม'); return; }
-    if(!mins||mins<1){ alert('กรุณาระบุนาทีที่ต้องการ'); return; }
-    await pushConfig(c=>{ if(!c.activities) c.activities=[]; c.activities.push({id:'a'+Date.now(),label,minutes:mins}); });
-    render();
-  };
-}
-
-/* patch requests screen back button target based on role */
-const _screenRequestsOrig = screenRequests;
-screenRequests = function(){ return _screenRequestsOrig(); };
-const _bindRequestsOrig = bindRequests;
-bindRequests = function(){
-  _bindRequestsOrig();
-  document.getElementById('btnBack').onclick = ()=> goto(role==='parent' ? 'parentHome' : 'home');
-};
-
-init();
-</script>
-</body>
-</html><!DOCTYPE html>
-<html lang="th">
-<head>
-<meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-<title>พลังหน้าจอ</title>
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link href="https://fonts.googleapis.com/css2?family=Kanit:wght@500;600;700&family=Sarabun:wght@400;500;600;700&display=swap" rel="stylesheet">
-<style>
-  :root{
-    --sky:#EAF4FF; --sky-deep:#D6EAFF; --ink:#25344A; --ink-soft:#5B6B84;
-    --sun:#FFB100; --sun-soft:#FFE3A8; --grass:#3FA772; --grass-soft:#CDEEDD;
-    --coral:#FF6B5D; --coral-soft:#FFD9D4; --card:#FFFFFF; --shadow: 0 10px 30px rgba(37,52,74,0.10);
-  }
-  *{box-sizing:border-box; -webkit-tap-highlight-color:transparent;}
-  html,body{height:100%; margin:0;}
-  body{
-    font-family:'Sarabun',sans-serif;
-    background: radial-gradient(circle at 15% -10%, var(--sky-deep) 0%, transparent 45%),
-      radial-gradient(circle at 100% 10%, var(--sun-soft) 0%, transparent 40%), var(--sky);
-    color:var(--ink); min-height:100vh; display:flex; align-items:center; justify-content:center;
-    padding:20px; overflow-x:hidden;
-  }
-  h1,h2,h3,.display{font-family:'Kanit',sans-serif; font-weight:700; margin:0;}
-  .app{width:100%; max-width:460px;}
-  .card{background:var(--card); border-radius:28px; box-shadow:var(--shadow); padding:28px 24px; position:relative;}
-  .eyebrow{font-family:'Kanit',sans-serif; font-weight:600; font-size:13px; letter-spacing:0.5px; color:var(--ink-soft); margin-bottom:4px;}
-  .btn{font-family:'Kanit',sans-serif; font-weight:600; font-size:16px; border:none; border-radius:16px; padding:14px 20px; cursor:pointer; transition:transform .12s ease; width:100%;}
-  .btn:active{transform:scale(0.97);}
-  .btn-primary{background:var(--sun); color:#3A2900; box-shadow:0 6px 16px rgba(255,177,0,0.35);}
-  .btn-secondary{background:var(--sky-deep); color:var(--ink);}
-  .btn-ghost{background:transparent; color:var(--ink-soft); box-shadow:none; text-decoration:underline;}
-  .btn-danger{background:var(--coral-soft); color:#8A2A20;}
-  .btn-success{background:var(--grass-soft); color:#1F5C40;}
-  .row{display:flex; gap:10px;}
-  .top-row{display:flex; align-items:center; justify-content:space-between; margin-bottom:18px;}
-  .icon-btn{width:42px; height:42px; border-radius:14px; border:none; background:var(--sky-deep); display:flex; align-items:center; justify-content:center; cursor:pointer; position:relative;}
-  .badge{position:absolute; top:-6px; right:-6px; background:var(--coral); color:#fff; font-size:11px; font-weight:700; border-radius:10px; min-width:20px; height:20px; display:flex; align-items:center; justify-content:center; padding:0 5px; font-family:'Kanit',sans-serif;}
-  .gauge-wrap{display:flex; flex-direction:column; align-items:center; margin:6px 0 20px;}
-  .gauge-time{font-family:'Kanit',sans-serif; font-weight:700; font-size:34px; margin-top:14px;}
-  .gauge-label{color:var(--ink-soft); font-size:14px; margin-top:2px;}
-  .pill{display:inline-flex; align-items:center; gap:6px; background:var(--grass-soft); color:#1F5C40; font-family:'Kanit',sans-serif; font-weight:600; font-size:13px; padding:6px 12px; border-radius:999px; margin-top:10px;}
-  .pin-dots{display:flex; justify-content:center; gap:14px; margin:22px 0;}
-  .pin-dot{width:16px; height:16px; border-radius:50%; background:var(--sky-deep); transition:background .15s;}
-  .pin-dot.filled{background:var(--sun);}
-  .keypad{display:grid; grid-template-columns:repeat(3,1fr); gap:12px;}
-  .key{aspect-ratio:1; border-radius:18px; border:none; background:var(--sky-deep); font-family:'Kanit',sans-serif; font-weight:600; font-size:22px; color:var(--ink); cursor:pointer; display:flex; align-items:center; justify-content:center;}
-  .key:active{background:var(--sun-soft);}
-  .key.clear{font-size:14px; color:var(--ink-soft);}
-  .field{margin-bottom:16px;}
-  .field label{display:block; font-size:13px; color:var(--ink-soft); font-weight:600; margin-bottom:6px;}
-  .field input[type=number],.field input[type=text]{width:100%; padding:14px 16px; border-radius:14px; border:2px solid var(--sky-deep); font-family:'Kanit',sans-serif; font-size:18px; font-weight:600; color:var(--ink); background:var(--sky);}
-  .field input:focus{outline:none; border-color:var(--sun);}
-  .switch-row{display:flex; align-items:center; justify-content:space-between; padding:14px 16px; background:var(--sky); border-radius:16px; margin-bottom:14px;}
-  .switch-row .txt{font-size:14px; font-weight:600;}
-  .switch-row .sub{font-size:12px; color:var(--ink-soft); font-weight:400; margin-top:2px;}
-  .switch{width:50px; height:30px; border-radius:20px; background:#C9D3E0; position:relative; cursor:pointer; flex-shrink:0; margin-left:14px; transition:background .15s;}
-  .switch.on{background:var(--grass);}
-  .switch .knob{width:24px; height:24px; border-radius:50%; background:#fff; position:absolute; top:3px; left:3px; transition:left .15s; box-shadow:0 2px 4px rgba(0,0,0,0.2);}
-  .switch.on .knob{left:23px;}
-  .divider{height:1px; background:var(--sky-deep); margin:18px 0;}
-  .activity{display:flex; align-items:center; justify-content:space-between; background:var(--sky); border-radius:16px; padding:14px 16px; margin-bottom:10px; gap:10px;}
-  .activity .txt{font-size:14px; font-weight:600;}
-  .req-item{background:var(--sky); border-radius:16px; padding:14px 16px; margin-bottom:10px;}
-  .req-item .txt{font-weight:600; font-size:14px; margin-bottom:10px;}
-  .banner{background:var(--sun-soft); border-radius:16px; padding:12px 16px; margin-bottom:16px; font-size:13px; font-weight:600; color:#6B4E00; display:flex; align-items:center; gap:10px;}
-  .banner.blue{background:var(--sky-deep); color:var(--ink);}
-  .locked-face{display:flex; flex-direction:column; align-items:center; margin:10px 0 22px;}
-  .back-link{font-size:14px; color:var(--ink-soft); font-weight:600; cursor:pointer; display:inline-flex; align-items:center; gap:4px; margin-bottom:16px;}
-  .hidden{display:none !important;}
-  .stack > * + *{margin-top:12px;}
-  .center{text-align:center;}
-  .muted{color:var(--ink-soft); font-size:13px;}
-  .role-card{background:var(--sky); border-radius:18px; padding:18px; margin-bottom:12px; cursor:pointer; border:2px solid transparent;}
-  .role-card:active{border-color:var(--sun);}
-  .role-card .ttl{font-family:'Kanit',sans-serif; font-weight:600; font-size:16px; margin-bottom:4px;}
-  .icon-mini{width:34px; height:34px; border-radius:10px; border:none; background:var(--sky-deep); display:flex; align-items:center; justify-content:center; cursor:pointer; font-size:15px;}
-  .foot-link{text-align:center; margin-top:18px;}
-  .foot-link a{color:var(--ink-soft); font-size:12px; text-decoration:underline; cursor:pointer;}
-</style>
-</head>
-<body>
-<div class="app"><div class="card" id="cardRoot"><div class="center muted">กำลังเชื่อมต่อฐานข้อมูล...</div></div></div>
-
-<script type="module">
-import { initializeApp } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-app.js";
-import { getFirestore, doc, getDoc, setDoc } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-firestore.js";
-
-// คอนฟิกจาก Firebase Project ของคุณ (หน้าจอภาพที่ 2)
-const firebaseConfig = {
-  apiKey: "AIzaSyDly4se6JEcyZaHbTuM7b6p8-5WCYfeySM",
-  authDomain: "screen-time-guard.firebaseapp.com",
-  projectId: "screen-time-guard",
-  storageBucket: "screen-time-guard.firebasestorage.app",
-  messagingSenderId: "581618919357",
-  appId: "1:581618919357:web:3be649b64b611e35ee34d4",
-  measurementId: "G-P8XNJB83Y5"
-};
-
-// เริ่มต้นโปรเจกต์และเชื่อมต่อฐานข้อมูล
-const app = initializeApp(firebaseConfig);
-const db = getFirestore(app);
-
-const CONFIG_KEY='guard-config-v2', DAYSTATE_KEY='guard-daystate-v2', ROLE_KEY='guard-role-v2';
-let role=null, config=null, daystate=null;
-let localDelta=0, tickHandle=null, syncHandle=null;
-let pinBuffer='', pinContext=null;
-let currentScreen='loading';
-let obStep='welcome', obBuffer='', obFirstPin='';
-let roleClaimBuffer='';
-let editActivities=false;
-let customReqLabel='', customReqMin=15;
-
-const DEFAULT_ACTIVITIES=[
-  {id:'read',label:'อ่านหนังสือ 15 นาที',minutes:10},
-  {id:'chore',label:'ช่วยงานบ้าน',minutes:15},
-  {id:'outside',label:'ออกไปเล่นข้างนอก',minutes:20},
-  {id:'homework',label:'ทำการบ้านเสร็จ',minutes:15},
-];
-
-function todayStr(){const d=new Date(); return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');}
-function defaultConfig(){return {setupDone:false,pin:'',dailyLimitMinutes:60,enabled:true,activities:DEFAULT_ACTIVITIES.slice()};}
-function defaultDaystate(){return {date:todayStr(),usedSeconds:0,bonusSeconds:0,requests:[]};}
-
-// ปรับปรุงฟังก์ชันบันทึกข้อมูลย้ายจาก window.storage มาใช้ Firebase และ LocalStorage
-async function getShared(key, def) {
-  try {
-    const docRef = doc(db, "app_data", key);
-    const docSnap = await getDoc(docRef);
-    if (docSnap.exists()) {
-      return docSnap.data().value ? JSON.parse(docSnap.data().value) : def;
-    } else {
-      return def;
-    }
-  } catch (e) {
-    console.error("ดึงข้อมูลจาก Cloud ล้มเหลว ใช้ค่าเริ่มต้น:", e);
-    return def;
-  }
-}
-
-async function setShared(key, val) {
-  try {
-    const docRef = doc(db, "app_data", key);
-    await setDoc(docRef, { value: JSON.stringify(val) }, { merge: true });
-  } catch (e) {
-    console.error("บันทึกข้อมูลไปยัง Cloud ล้มเหลว:", e);
-  }
-}
-
-async function getLocal(key, def) {
-  try {
-    const r = localStorage.getItem(key);
-    return r ? JSON.parse(r) : def;
-  } catch (e) { return def; }
-}
-
-async function setLocal(key, val) {
-  try {
-    localStorage.setItem(key, JSON.stringify(val));
-  } catch (e) {}
-}
-
-function rolloverDaystate(ds){
-  const t=todayStr();
-  if(ds.date!==t){ return {date:t,usedSeconds:0,bonusSeconds:0,requests:[]}; }
-  return ds;
-}
-function totalAllowed(){ return config.dailyLimitMinutes*60 + daystate.bonusSeconds; }
-function usedTotal(){ return daystate.usedSeconds + localDelta; }
-function remaining(){ return Math.max(0,totalAllowed()-usedTotal()); }
-function isLocked(){ return role==='child' && config.enabled && remaining()<=0; }
-function fmt(sec){ sec=Math.max(0,Math.round(sec)); const m=Math.floor(sec/60),s=sec%60; return String(m).padStart(2,'0')+':'+String(s).padStart(2,'0'); }
-
-/* ---------- init ---------- */
-async function init(){
-  role = await getLocal(ROLE_KEY,null);
-  config = await getShared(CONFIG_KEY, defaultConfig());
-  daystate = rolloverDaystate(await getShared(DAYSTATE_KEY, defaultDaystate()));
-  if(!role){ currentScreen='roleSelect'; render(); return; }
-  currentScreen = !config.setupDone ? 'onboarding' : (role==='child' ? 'home' : 'parentHome');
-  render();
-  if(role==='child') startChildLoops();
-  if(role==='parent') startParentLoops();
-}
-
-function startChildLoops(){
-  stopLoops();
-  tickHandle=setInterval(async ()=>{
-    daystate = rolloverDaystate(daystate);
-    if(config.enabled && !isLocked() && document.visibilityState==='visible'){ localDelta+=1; }
-    render(true);
-  },1000);
-  syncHandle=setInterval(syncChild,5000);
-}
-function startParentLoops(){
-  stopLoops();
-  syncHandle=setInterval(async ()=>{
-    config = await getShared(CONFIG_KEY, config);
-    daystate = rolloverDaystate(await getShared(DAYSTATE_KEY, daystate));
-    if(currentScreen==='parentHome'||currentScreen==='requests') render();
-  },12000);
-}
-function stopLoops(){ if(tickHandle) clearInterval(tickHandle); if(syncHandle) clearInterval(syncHandle); }
-
-async function syncChild(){
-  const fresh = rolloverDaystate(await getShared(DAYSTATE_KEY, daystate));
-  fresh.usedSeconds += localDelta;
-  localDelta=0;
-  daystate = fresh;
-  await setShared(DAYSTATE_KEY, daystate);
-  const freshCfg = await getShared(CONFIG_KEY, config);
-  config = freshCfg;
-  render();
-}
-async function pushDaystate(mutator){
-  let fresh = rolloverDaystate(await getShared(DAYSTATE_KEY, daystate));
-  mutator(fresh);
-  daystate = fresh;
-  await setShared(DAYSTATE_KEY, daystate);
-}
-async function pushConfig(mutator){
-  let fresh = await getShared(CONFIG_KEY, config);
-  mutator(fresh);
-  config = fresh;
-  await setShared(CONFIG_KEY, config);
-}
-
-document.addEventListener('visibilitychange', ()=>{ if(document.visibilityState==='hidden' && role==='child') syncChild(); });
-window.addEventListener('beforeunload', ()=>{ if(role==='child') syncChild(); });
-
-function goto(s){ currentScreen=s; render(); }
-
-/* ---------- render router ---------- */
-function render(light){
-  const root=document.getElementById('cardRoot');
-  if(!config||!daystate){ return; }
-  daystate = rolloverDaystate(daystate);
-  if(role==='child' && isLocked() && !['settings','pinpad'].includes(currentScreen)) currentScreen='locked';
-
-  if(light && currentScreen==='home'){
-    const t=document.getElementById('gaugeTime'); if(t) t.textContent=fmt(remaining());
-    const ring=document.getElementById('ringFg'); if(ring) updateRing(ring);
-    return;
-  }
-  switch(currentScreen){
-    case 'roleSelect': root.innerHTML=screenRoleSelect(); bindRoleSelect(); break;
-    case 'onboarding': root.innerHTML=screenOnboarding(); bindOnboarding(); break;
-    case 'home': root.innerHTML=screenHome(); bindHome(); break;
-    case 'locked': root.innerHTML=screenLocked(); bindLocked(); break;
-    case 'pinpad': root.innerHTML=screenPinpad(); bindPinpad(); break;
-    case 'settings': root.innerHTML=screenSettings(); bindSettings(); break;
-    case 'requests': root.innerHTML=screenRequests(); bindRequests(); break;
-    case 'activities': root.innerHTML=screenActivities(); bindActivities(); break;
-    case 'parentHome': root.innerHTML=screenParentHome(); bindParentHome(); break;
-    case 'manageActivities': root.innerHTML=screenManageActivities(); bindManageActivities(); break;
-    case 'roleClaimPin': root.innerHTML=screenRoleClaimPin(); bindRoleClaimPin(); break;
-  }
-}
-
-/* ---------- ring ---------- */
-function ringColor(pct){ if(pct>0.5) return '#3FA772'; if(pct>0.2) return '#FFB100'; return '#FF6B5D'; }
-function moodPath(pct){ if(pct>0.5) return 'M 65 105 Q 90 128 115 105'; if(pct>0.2) return 'M 65 112 Q 90 112 115 112'; return 'M 65 112 Q 90 95 115 112'; }
-function updateRing(el){
-  const pct = totalAllowed()>0 ? remaining()/totalAllowed() : 0;
-  const c=2*Math.PI*80;
-  el.setAttribute('stroke-dashoffset', c*(1-pct));
-  el.setAttribute('stroke', ringColor(pct));
-  const face=document.getElementById('faceMood'); if(face) face.setAttribute('d', moodPath(pct));
-}
-function gaugeSvg(){
-  const pct = totalAllowed()>0 ? remaining()/totalAllowed() : 0;
-  const c=2*Math.PI*80, off=c*(1-pct);
-  return `<svg width="200" height="200" viewBox="0 0 200 200">
-    <circle cx="100" cy="100" r="80" fill="none" stroke="#EAF4FF" stroke-width="16"/>
-    <circle id="ringFg" cx="100" cy="100" r="80" fill="none" stroke="${ringColor(pct)}" stroke-width="16" stroke-linecap="round"
-      stroke-dasharray="${c}" stroke-dashoffset="${off}" transform="rotate(-90 100 100)" style="transition:stroke-dashoffset 1s linear"/>
-    <circle cx="72" cy="88" r="6" fill="#25344A"/><circle cx="128" cy="88" r="6" fill="#25344A"/>
-    <path id="faceMood" d="${moodPath(pct)}" fill="none" stroke="#25344A" stroke-width="6" stroke-linecap="round"/>
-  </svg>`;
-}
-
-/* ---------- keypad helper ---------- */
-function keypadHtml(){
-  return `<div class="keypad">
-    ${[1,2,3,4,5,6,7,8,9].map(n=>`<button class="key" data-ok="${n}">${n}</button>`).join('')}
-    <button class="key clear" data-ok="clear">ล้าง</button>
-    <button class="key" data-ok="0">0</button>
-    <button class="key clear" data-ok="back">ย้อนกลับ</button></div>`;
-}
-function bindKeypadInto(bufferGetSet, onComplete){
-  document.querySelectorAll('[data-ok]').forEach(btn=>{
-    btn.onclick=()=>{
-      let buf=bufferGetSet.get();
-      const k=btn.dataset.ok;
-      if(k==='clear') buf='';
-      else if(k==='back') buf=buf.slice(0,-1);
-      else if(buf.length<4) buf+=k;
-      bufferGetSet.set(buf);
-      if(buf.length===4){ const val=buf; setTimeout(()=>{ bufferGetSet.set(''); onComplete(val); },120); }
-      render();
-    };
-  });
-}
-
-/* ---------- role select ---------- */
-function screenRoleSelect(){
-  return `<div class="stack">
-    <div class="eyebrow">เริ่มต้นใช้งาน</div>
-    <h2>อุปกรณ์นี้คืออะไรคะ?</h2>
-    <div class="role-card" id="pickChild">
-      <div class="ttl">📱 ไอแพดของลูก</div>
-      <div class="muted">จับเวลาหน้าจอ ล็อคเมื่อหมดเวลา</div>
-    </div>
-    <div class="role-card" id="pickParent">
-      <div class="ttl">👨‍👩‍👧 โทรศัพท์ผู้ปกครอง</div>
-      <div class="muted">ควบคุม/อนุมัติเวลาเพิ่มจากระยะไกล</div>
-    </div>
-    <p class="muted" style="font-size:12px;">เลือกได้ทั้งสองอย่างบนคนละเครื่อง ข้อมูลจะซิงค์กันอัตโนมัติ</p>
-  </div>`;
-}
-function bindRoleSelect(){
-  document.getElementById('pickChild').onclick=async ()=>{ role='child'; await setLocal(ROLE_KEY,role); init(); };
-  document.getElementById('pickParent').onclick=async ()=>{
-    if(config.setupDone && config.pin){ goto('roleClaimPin'); }
-    else{ role='parent'; await setLocal(ROLE_KEY,role); init(); }
-  };
-}
-function screenRoleClaimPin(){
-  return `<div class="center" style="margin-bottom:6px;">
-    <div class="eyebrow">ยืนยันตัวตน</div><h2>ใส่รหัสผ่านผู้ปกครอง</h2>
-    <p class="muted">เพื่อเปิดโหมดควบคุมจากโทรศัพท์นี้</p></div>
-    <div class="pin-dots">${[0,1,2,3].map(i=>`<div class="pin-dot ${roleClaimBuffer.length>i?'filled':''}"></div>`).join('')}</div>
-    ${keypadHtml()}
-    <button class="btn btn-ghost" id="btnCancelClaim" style="margin-top:16px;">ยกเลิก</button>`;
-}
-function bindRoleClaimPin(){
-  bindKeypadInto({get:()=>roleClaimBuffer,set:(v)=>roleClaimBuffer=v}, async (val)=>{
-    if(val===config.pin){ role='parent'; await setLocal(ROLE_KEY,role); init(); }
-    else{ alert('รหัสไม่ถูกต้อง'); roleClaimBuffer=''; goto('roleSelect'); }
-  });
-  document.getElementById('btnCancelClaim').onclick=()=>{ roleClaimBuffer=''; goto('roleSelect'); };
-}
-
-/* ---------- onboarding (shared, either device) ---------- */
-function screenOnboarding(){
-  if(obStep==='welcome'){
-    return `<div class="stack"><div class="eyebrow">ตั้งค่าเริ่มต้น</div>
-      <h2>สวัสดีคุณผู้ปกครอง 👋</h2>
-      <p class="muted">มาตั้งค่า "พลังหน้าจอ" กันก่อนนะคะ เริ่มจากตั้งรหัสผ่านผู้ปกครองก่อน</p>
-      <button class="btn btn-primary" id="btnStartOb">เริ่มตั้งค่า</button></div>`;
-  }
-  if(obStep==='pin1'){
-    return `<div class="center" style="margin-bottom:6px;"><div class="eyebrow">ขั้นตอนที่ 1</div>
-      <h2>ตั้งรหัสผ่านผู้ปกครอง</h2><p class="muted">กดตัวเลข 4 หลักที่จำได้ง่าย</p></div>
-      <div class="pin-dots">${[0,1,2,3].map(i=>`<div class="pin-dot ${obBuffer.length>i?'filled':''}"></div>`).join('')}</div>${keypadHtml()}`;
-  }
-  if(obStep==='pin2'){
-    return `<div class="center" style="margin-bottom:6px;"><div class="eyebrow">ขั้นตอนที่ 2</div>
-      <h2>ยืนยันรหัสอีกครั้ง</h2><p class="muted">กดรหัสเดิมซ้ำอีกรอบ</p></div>
-      <div class="pin-dots">${[0,1,2,3].map(i=>`<div class="pin-dot ${obBuffer.length>i?'filled':''}"></div>`).join('')}</div>${keypadHtml()}`;
-  }
-  return `<div class="stack"><div class="eyebrow">ขั้นตอนที่ 3</div><h2>จำกัดเวลาหน้าจอต่อวัน</h2>
-    <p class="muted">ตั้งจำนวนนาทีที่อนุญาตให้เล่นต่อวัน (แก้ไขทีหลังได้)</p>
-    <div class="field"><label>นาทีต่อวัน</label><input type="number" inputmode="numeric" id="limitInput" value="60"></div>
-    <button class="btn btn-primary" id="btnFinishSetup">เริ่มใช้งาน</button></div>`;
-}
-function bindOnboarding(){
-  if(obStep==='welcome'){ document.getElementById('btnStartOb').onclick=()=>{obStep='pin1';obBuffer='';render();}; return; }
-  if(obStep==='pin1'){ bindKeypadInto({get:()=>obBuffer,set:v=>obBuffer=v},(val)=>{obFirstPin=val;obStep='pin2';render();}); return; }
-  if(obStep==='pin2'){
-    bindKeypadInto({get:()=>obBuffer,set:v=>obBuffer=v},(val)=>{
-      if(val===obFirstPin){ obStep='limit'; render(); }
-      else{ alert('รหัสไม่ตรงกัน ลองใหม่นะคะ'); obStep='pin1'; obFirstPin=''; render(); }
-    });
-    return;
-  }
-  document.getElementById('btnFinishSetup').onclick=async ()=>{
-    const lim=parseInt(document.getElementById('limitInput').value,10);
-    if(!lim||lim<5){ alert('กรุณาระบุเวลาอย่างน้อย 5 นาที'); return; }
-    await pushConfig(c=>{ c.pin=obFirstPin; c.dailyLimitMinutes=lim; c.setupDone=true; if(!c.activities) c.activities=DEFAULT_ACTIVITIES.slice(); });
-    currentScreen = role==='child' ? 'home' : 'parentHome';
-    render();
-    if(role==='child') startChildLoops(); else startParentLoops();
-  };
-}
-
-/* ---------- child: home ---------- */
-function screenHome(){
-  const pending=daystate.requests.filter(r=>r.status==='pending').length;
-  return `<div class="top-row"><div><div class="eyebrow">พลังหน้าจอ</div><h2 style="font-size:20px;">วันนี้เหลือเวลาเท่าไหร่นะ?</h2></div>
-    <div class="row" style="width:auto; gap:8px;">
-      <button class="icon-btn" id="btnRequests" title="คำขอเวลาเพิ่ม">🔔${pending>0?`<span class="badge">${pending}</span>`:''}</button>
-      <button class="icon-btn" id="btnSettings" title="ตั้งค่า">⚙️</button></div></div>
-  ${!config.enabled?`<div class="banner">⏸️ ปิดการจำกัดเวลาอยู่ (โหมดผู้ปกครองใช้งาน)</div>`:''}
-  <div class="gauge-wrap">${gaugeSvg()}
-    <div class="gauge-time" id="gaugeTime">${fmt(remaining())}</div>
-    <div class="gauge-label">${config.enabled?'เวลาที่เหลือวันนี้':'ระบบจำกัดเวลาถูกปิดอยู่'}</div>
-    ${daystate.bonusSeconds>0?`<div class="pill">⭐ ได้เวลาโบนัสวันนี้ +${Math.round(daystate.bonusSeconds/60)} นาที</div>`:''}
-    ${!config.enabled?`<button class="btn btn-success" id="btnQuickEnable" style="margin-top:16px;">▶️ เปิดระบบจำกัดเวลา</button>`:''}
-  </div>
-  <button class="btn btn-secondary" id="btnActivities">⭐ ทำกิจกรรม ขอเวลาเพิ่ม</button>
-  <div class="foot-link"><a id="btnSyncNow">ซิงค์ข้อมูลตอนนี้</a></div>`;
-}
-function bindHome(){
-  document.getElementById('btnSettings').onclick=()=>requirePin('เข้าสู่การตั้งค่า',()=>goto('settings'));
-  document.getElementById('btnRequests').onclick=()=>requirePin('ดูคำขอเวลาเพิ่ม',()=>goto('requests'));
-  document.getElementById('btnActivities').onclick=()=>goto('activities');
-  document.getElementById('btnSyncNow').onclick=async ()=>{ await syncChild(); };
-  const q=document.getElementById('btnQuickEnable');
-  if(q) q.onclick=async ()=>{ await pushConfig(c=>c.enabled=true); render(); };
-}
-
-function screenLocked(){
-  return `<div class="locked-face"><div style="font-size:64px;">😴</div>
-    <h2 style="margin-top:10px;">หมดเวลาหน้าจอวันนี้แล้วนะ</h2>
-    <p class="muted center">ไปทำกิจกรรมอื่นกันเถอะ พรุ่งนี้มาเล่นใหม่ได้ค่ะ</p></div>
-    <button class="btn btn-secondary" id="btnAskActivity">⭐ ทำกิจกรรม ขอเวลาเพิ่ม</button>
-    <button class="btn btn-ghost" id="btnParentUnlock" style="margin-top:14px;">ผู้ปกครองปลดล็อค</button>`;
-}
-function bindLocked(){
-  document.getElementById('btnAskActivity').onclick=()=>goto('activities');
-  document.getElementById('btnParentUnlock').onclick=()=>requirePin('ปลดล็อคหน้าจอ',()=>goto('settings'));
-}
-
-function screenPinpad(){
-  return `<div class="center" style="margin-bottom:6px;"><div class="eyebrow">${pinContext?pinContext.purpose:'ใส่รหัสผ่าน'}</div><h2>ใส่รหัสผ่านผู้ปกครอง</h2></div>
-    <div class="pin-dots">${[0,1,2,3].map(i=>`<div class="pin-dot ${pinBuffer.length>i?'filled':''}"></div>`).join('')}</div>${keypadHtml()}
-    <button class="btn btn-ghost" id="btnCancelPin" style="margin-top:16px;">ยกเลิก</button>`;
-}
-function bindPinpad(){
-  bindKeypadInto({get:()=>pinBuffer,set:v=>pinBuffer=v}, (val)=>{
-    if(val===config.pin){ const ctx=pinContext; pinContext=null; if(ctx&&ctx.onSuccess) ctx.onSuccess(); else render(); }
-    else{ alert('รหัสไม่ถูกต้อง'); goto(isLocked()?'locked':'home'); }
-  });
-  document.getElementById('btnCancelPin').onclick=()=>{ pinBuffer=''; pinContext=null; goto(isLocked()?'locked':'home'); };
-}
-function requirePin(purpose,onSuccess){ pinBuffer=''; pinContext={purpose,onSuccess}; goto('pinpad'); }
-
-function screenSettings(){
-  return `<div class="back-link" id="btnBack">← กลับ</div><h2 style="margin-bottom:18px;">ตั้งค่า (ผู้ปกครอง)</h2>
-    <div class="switch-row"><div><div class="txt">เปิดใช้งานจำกัดเวลา</div><div class="sub">ปิดชั่วคราวเมื่อผู้ปกครองต้องใช้ iPad ทำงาน</div></div>
-      <div class="switch ${config.enabled?'on':''}" id="switchEnabled"><div class="knob"></div></div></div>
-    <div class="field"><label>จำกัดเวลาหน้าจอต่อวัน (นาที)</label><input type="number" inputmode="numeric" id="limitInputEdit" value="${config.dailyLimitMinutes}"></div>
-    <button class="btn btn-secondary" id="btnSaveLimit">บันทึกเวลาจำกัด</button>
-    <div class="divider"></div>
-    <button class="btn btn-secondary" id="btnManageAct">📝 จัดการรายการกิจกรรม</button>
-    <div class="divider"></div>
-    <button class="btn btn-success" id="btnAddBonus">➕ เพิ่มเวลาให้วันนี้ 10 นาที</button>
-    <div class="divider"></div>
-    <button class="btn btn-secondary" id="btnResetToday">รีเซ็ตเวลาที่ใช้วันนี้เป็น 0</button>
-    <div class="divider"></div>
-    <button class="btn btn-ghost" id="btnChangePin">เปลี่ยนรหัสผ่าน</button>`;
-}
-function bindSettings(){
-  document.getElementById('btnBack').onclick=()=>goto('home');
-  document.getElementById('switchEnabled').onclick=async ()=>{ await pushConfig(c=>c.enabled=!c.enabled); render(); };
-  document.getElementById('btnSaveLimit').onclick=async ()=>{
-    const v=parseInt(document.getElementById('limitInputEdit').value,10);
-    if(!v||v<5){ alert('กรุณาระบุเวลาอย่างน้อย 5 นาที'); return; }
-    await pushConfig(c=>c.dailyLimitMinutes=v); alert('บันทึกแล้วค่ะ'); render();
-  };
-  document.getElementById('btnManageAct').onclick=()=>{ editActivities=false; goto('manageActivities'); };
-  document.getElementById('btnAddBonus').onclick=async ()=>{ await pushDaystate(d=>d.bonusSeconds+=10*60); render(); };
-  document.getElementById('btnResetToday').onclick=async ()=>{ await pushDaystate(d=>d.usedSeconds=0); localDelta=0; render(); };
-  document.getElementById('btnChangePin').onclick=async ()=>{
-    const p1=prompt('ตั้งรหัสใหม่ (4 หลัก)');
-    if(!p1||!/^\d{4}$/.test(p1)){ if(p1!==null) alert('กรุณาใส่รหัส 4 หลัก'); return; }
-    await pushConfig(c=>c.pin=p1); alert('เปลี่ยนรหัสแล้วค่ะ');
-  };
-}
-
-function screenRequests(){
-  const list=daystate.requests.slice().reverse();
-  return `<div class="back-link" id="btnBack">← กลับ</div><h2 style="margin-bottom:18px;">คำขอเวลาเพิ่ม</h2>
-    ${list.length===0?`<p class="muted">ยังไม่มีคำขอในวันนี้</p>`:list.map(r=>`
-    <div class="req-item"><div class="txt">${r.label} <span style="color:var(--grass);">+${r.minutes} นาที</span></div>
-      ${r.status==='pending'?`<div class="row"><button class="btn btn-success" data-approve="${r.id}">✔ อนุมัติ</button><button class="btn btn-danger" data-deny="${r.id}">✕ ปฏิเสธ</button></div>`
-        :`<div class="muted" style="font-size:12px;">${r.status==='approved'?'✅ อนุมัติแล้ว':'❌ ปฏิเสธแล้ว'}</div>`}</div>`).join('')}`;
-}
-function bindRequests(){
-  document.getElementById('btnBack').onclick=()=>goto('home');
-  document.querySelectorAll('[data-approve]').forEach(b=>{
-    b.onclick=async ()=>{ const id=b.dataset.approve; await pushDaystate(d=>{ const r=d.requests.find(x=>x.id===id); if(r){r.status='approved'; d.bonusSeconds+=r.minutes*60;} }); render(); };
-  });
-  document.querySelectorAll('[data-deny]').forEach(b=>{
-    b.onclick=async ()=>{ const id=b.dataset.deny; await pushDaystate(d=>{ const r=d.requests.find(x=>x.id===id); if(r) r.status='denied'; }); render(); };
-  });
-}
-
-function screenActivities(){
-  const acts = config.activities && config.activities.length ? config.activities : DEFAULT_ACTIVITIES;
-  return `<div class="back-link" id="btnBack">← กลับ</div><h2 style="margin-bottom:6px;">ทำกิจกรรมนี้แล้วขอเวลาเพิ่ม</h2>
-    <p class="muted" style="margin-bottom:16px;">ทำเสร็จแล้วกดขอเลย ผู้ปกครองจะเห็นในโทรศัพท์แล้วอนุมัติค่ะ</p>
-    ${acts.map(a=>`<div class="activity"><div class="txt">${a.label}</div>
-      <button class="btn btn-secondary" style="width:auto; padding:10px 16px;" data-req="${a.id}">ขอ +${a.minutes} นาที</button></div>`).join('')}
-    <div class="divider"></div>
-    <div class="field"><label>หรือพิมพ์กิจกรรมเอง</label>
-      <input type="text" id="customLabel" placeholder="เช่น ล้างจาน" value="${customReqLabel}"></div>
-    <div class="field"><label>ขอเวลาเพิ่ม (นาที)</label>
-      <input type="number" inputmode="numeric" id="customMin" value="${customReqMin}"></div>
-    <button class="btn btn-secondary" id="btnCustomReq">ส่งคำขอกิจกรรมนี้</button>`;
-}
-function bindActivities(){
-  document.getElementById('btnBack').onclick=()=>goto(isLocked()?'locked':'home');
-  document.querySelectorAll('[data-req]').forEach(b=>{
-    b.onclick=async ()=>{
-      const acts=config.activities&&config.activities.length?config.activities:DEFAULT_ACTIVITIES;
-      const a=acts.find(x=>x.id===b.dataset.req);
-      await pushDaystate(d=>d.requests.push({id:'r'+Date.now(),label:a.label,minutes:a.minutes,status:'pending'}));
-      alert('ส่งคำขอแล้ว รอผู้ปกครองอนุมัตินะคะ ⭐');
-      goto(isLocked()?'locked':'home');
-    };
-  });
-  document.getElementById('btnCustomReq').onclick=async ()=>{
-    const label=document.getElementById('customLabel').value.trim();
-    const mins=parseInt(document.getElementById('customMin').value,10);
-    if(!label){ alert('กรุณาพิมพ์ชื่อกิจกรรม'); return; }
-    if(!mins||mins<1){ alert('กรุณาระบุนาทีที่ต้องการ'); return; }
-    await pushDaystate(d=>d.requests.push({id:'r'+Date.now(),label,minutes:mins,status:'pending'}));
-    customReqLabel=''; customReqMin=15;
-    alert('ส่งคำขอแล้ว รอผู้ปกครองอนุมัตินะคะ ⭐');
-    goto(isLocked()?'locked':'home');
-  };
-}
-
-/* ---------- parent phone dashboard ---------- */
-function screenParentHome(){
-  const pending=daystate.requests.filter(r=>r.status==='pending').length;
-  return `<div class="top-row"><div><div class="eyebrow">โหมดควบคุม</div><h2 style="font-size:20px;">แดชบอร์ดผู้ปกครอง</h2></div>
-    <button class="icon-btn" id="btnRefreshP" title="รีเฟรช">🔄</button></div>
-    <div class="banner blue">📱 ไอแพดเหลือเวลา ${fmt(remaining())} วันนี้</div>
-    <div class="switch-row"><div><div class="txt">เปิดใช้งานจำกัดเวลา</div><div class="sub">ปิดเมื่อผู้ปกครองต้องใช้ iPad ทำงาน</div></div>
-      <div class="switch ${config.enabled?'on':''}" id="switchEnabledP"><div class="knob"></div></div></div>
-    <button class="btn btn-secondary" id="btnGoRequestsP" style="position:relative;">🔔 คำขอเวลาเพิ่ม ${pending>0?`<span class="badge" style="position:static; margin-left:6px;">${pending}</span>`:''}</button>
-    <div class="divider"></div>
-    <div class="field"><label>จำกัดเวลาหน้าจอต่อวัน (นาที)</label><input type="number" inputmode="numeric" id="limitInputP" value="${config.dailyLimitMinutes}"></div>
-    <button class="btn btn-secondary" id="btnSaveLimitP">บันทึกเวลาจำกัด</button>
-    <div class="divider"></div>
-    <button class="btn btn-secondary" id="btnManageActP">📝 จัดการรายการกิจกรรม</button>
-    <div class="divider"></div>
-    <button class="btn btn-success" id="btnAddBonusP">➕ เพิ่มเวลาให้วันนี้ 10 นาที</button>
-    <button class="btn btn-secondary" id="btnResetTodayP" style="margin-top:10px;">รีเซ็ตเวลาที่ใช้วันนี้เป็น 0</button>
-    <div class="divider"></div>
-    <button class="btn btn-ghost" id="btnChangePinP">เปลี่ยนรหัสผ่าน</button>
-    <div class="foot-link"><a id="btnSwitchToChild">เปลี่ยนอุปกรณ์นี้เป็นไอแพดของลูก</a></div>`;
-}
-function bindParentHome(){
-  document.getElementById('btnRefreshP').onclick=async ()=>{
-    config=await getShared(CONFIG_KEY,config); daystate=rolloverDaystate(await getShared(DAYSTATE_KEY,daystate)); render();
-  };
-  document.getElementById('switchEnabledP').onclick=async ()=>{ await pushConfig(c=>c.enabled=!c.enabled); render(); };
-  document.getElementById('btnGoRequestsP').onclick=()=>goto('requests');
-  document.getElementById('btnSaveLimitP').onclick=async ()=>{
-    const v=parseInt(document.getElementById('limitInputP').value,10);
-    if(!v||v<5){ alert('กรุณาระบุเวลาอย่างน้อย 5 นาที'); return; }
-    await pushConfig(c=>c.dailyLimitMinutes=v); alert('บันทึกแล้วค่ะ'); render();
-  };
-  document.getElementById('btnManageActP').onclick=()=>{ editActivities=false; goto('manageActivities'); };
-  document.getElementById('btnAddBonusP').onclick=async ()=>{ await pushDaystate(d=>d.bonusSeconds+=10*60); render(); };
-  document.getElementById('btnResetTodayP').onclick=async ()=>{ await pushDaystate(d=>d.usedSeconds=0); render(); };
-  document.getElementById('btnChangePinP').onclick=async ()=>{
-    const p1=prompt('ตั้งรหัสใหม่ (4 หลัก)');
-    if(!p1||!/^\d{4}$/.test(p1)){ if(p1!==null) alert('กรุณาใส่รหัส 4 หลัก'); return; }
-    await pushConfig(c=>c.pin=p1); alert('เปลี่ยนรหัสแล้วค่ะ');
-  };
-  document.getElementById('btnSwitchToChild').onclick=async ()=>{ role='child'; await setLocal(ROLE_KEY,role); init(); };
-}
-
-/* screens that both roles reach share the requests screen; route back target depends on role */
-const _origBindRequestsBack = null;
-
-/* ---------- manage activities (parent-editable list) ---------- */
-function screenManageActivities(){
-  const acts = config.activities || [];
-  return `<div class="back-link" id="btnBack">← กลับ</div><h2 style="margin-bottom:6px;">จัดการรายการกิจกรรม</h2>
-    <p class="muted" style="margin-bottom:16px;">รายการนี้จะแสดงให้ลูกเลือกตอนขอเวลาเพิ่ม</p>
-    ${acts.map(a=>`<div class="activity"><div class="txt">${a.label} <span style="color:var(--grass); font-weight:700;">+${a.minutes} นาที</span></div>
-      <button class="icon-mini" data-del="${a.id}">🗑️</button></div>`).join('')}
-    ${acts.length===0?'<p class="muted">ยังไม่มีรายการ เพิ่มด้านล่างได้เลยค่ะ</p>':''}
-    <div class="divider"></div>
-    <div class="field"><label>ชื่อกิจกรรมใหม่</label><input type="text" id="newActLabel" placeholder="เช่น รดน้ำต้นไม้"></div>
-    <div class="field"><label>ให้เวลาเพิ่ม (นาที)</label><input type="number" inputmode="numeric" id="newActMin" value="10"></div>
-    <button class="btn btn-primary" id="btnAddAct">➕ เพิ่มกิจกรรม</button>`;
-}
-function bindManageActivities(){
-  document.getElementById('btnBack').onclick=()=>goto(role==='parent'?'parentHome':'settings');
-  document.querySelectorAll('[data-del]').forEach(b=>{
-    b.onclick=async ()=>{ const id=b.dataset.del; await pushConfig(c=>{ c.activities=(c.activities||[]).filter(a=>a.id!==id); }); render(); };
-  });
-  document.getElementById('btnAddAct').onclick=async ()=>{
-    const label=document.getElementById('newActLabel').value.trim();
-    const mins=parseInt(document.getElementById('newActMin').value,10);
-    if(!label){ alert('กรุณาพิมพ์ชื่อกิจกรรม'); return; }
-    if(!mins||mins<1){ alert('กรุณาระบุนาทีที่ต้องการ'); return; }
-    await pushConfig(c=>{ if(!c.activities) c.activities=[]; c.activities.push({id:'a'+Date.now(),label,minutes:mins}); });
-    render();
-  };
-}
-
-/* patch requests screen back button target based on role */
-const _screenRequestsOrig = screenRequests;
-screenRequests = function(){ return _screenRequestsOrig(); };
-const _bindRequestsOrig = bindRequests;
-bindRequests = function(){
-  _bindRequestsOrig();
-  document.getElementById('btnBack').onclick = ()=> goto(role==='parent' ? 'parentHome' : 'home');
-};
-
-init();
-</script>
-</body>
-</html>
+      <button class="btn btn-secondary" style="width:auto; padding:
