@@ -7,81 +7,32 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Kanit:wght@500;600;700&family=Sarabun:wght@400;500;600;700&display=swap" rel="stylesheet">
 <style>
-  :root{
-    --sky:#EAF4FF; --sky-deep:#D6EAFF; --ink:#25344A; --ink-soft:#5B6B84;
-    --sun:#FFB100; --sun-soft:#FFE3A8; --grass:#3FA772; --grass-soft:#CDEEDD;
-    --coral:#FF6B5D; --coral-soft:#FFD9D4; --card:#FFFFFF; --shadow: 0 10px 30px rgba(37,52,74,0.10);
-  }
-  *{box-sizing:border-box; -webkit-tap-highlight-color:transparent;}
-  html,body{height:100%; margin:0;}
-  body{
-    font-family:'Sarabun',sans-serif;
-    background: radial-gradient(circle at 15% -10%, var(--sky-deep) 0%, transparent 45%),
-      radial-gradient(circle at 100% 10%, var(--sun-soft) 0%, transparent 40%), var(--sky);
-    color:var(--ink); min-height:100vh; display:flex; align-items:center; justify-content:center;
-    padding:20px; overflow-x:hidden;
-  }
-  h1,h2,h3,.display{font-family:'Kanit',sans-serif; font-weight:700; margin:0;}
-  .app{width:100%; max-width:460px;}
-  .card{background:var(--card); border-radius:28px; box-shadow:var(--shadow); padding:28px 24px; position:relative;}
-  .eyebrow{font-family:'Kanit',sans-serif; font-weight:600; font-size:13px; letter-spacing:0.5px; color:var(--ink-soft); margin-bottom:4px;}
-  .btn{font-family:'Kanit',sans-serif; font-weight:600; font-size:16px; border:none; border-radius:16px; padding:14px 20px; cursor:pointer; transition:transform .12s ease; width:100%;}
-  .btn:active{transform:scale(0.97);}
-  .btn-primary{background:var(--sun); color:#3A2900; box-shadow:0 6px 16px rgba(255,177,0,0.35);}
-  .btn-secondary{background:var(--sky-deep); color:var(--ink);}
-  .btn-ghost{background:transparent; color:var(--ink-soft); box-shadow:none; text-decoration:underline;}
-  .btn-danger{background:var(--coral-soft); color:#8A2A20;}
-  .btn-success{background:var(--grass-soft); color:#1F5C40;}
-  .row{display:flex; gap:10px;}
-  .top-row{display:flex; align-items:center; justify-content:space-between; margin-bottom:18px;}
-  .icon-btn{width:42px; height:42px; border-radius:14px; border:none; background:var(--sky-deep); display:flex; align-items:center; justify-content:center; cursor:pointer; position:relative;}
-  .badge{position:absolute; top:-6px; right:-6px; background:var(--coral); color:#fff; font-size:11px; font-weight:700; border-radius:10px; min-width:20px; height:20px; display:flex; align-items:center; justify-content:center; padding:0 5px; font-family:'Kanit',sans-serif;}
-  .gauge-wrap{display:flex; flex-direction:column; align-items:center; margin:6px 0 20px;}
-  .gauge-time{font-family:'Kanit',sans-serif; font-weight:700; font-size:34px; margin-top:14px;}
-  .gauge-label{color:var(--ink-soft); font-size:14px; margin-top:2px;}
-  .pill{display:inline-flex; align-items:center; gap:6px; background:var(--grass-soft); color:#1F5C40; font-family:'Kanit',sans-serif; font-weight:600; font-size:13px; padding:6px 12px; border-radius:999px; margin-top:10px;}
-  .pin-dots{display:flex; justify-content:center; gap:14px; margin:22px 0;}
-  .pin-dot{width:16px; height:16px; border-radius:50%; background:var(--sky-deep); transition:background .15s;}
-  .pin-dot.filled{background:var(--sun);}
-  .keypad{display:grid; grid-template-columns:repeat(3,1fr); gap:12px;}
-  .key{aspect-ratio:1; border-radius:18px; border:none; background:var(--sky-deep); font-family:'Kanit',sans-serif; font-weight:600; font-size:22px; color:var(--ink); cursor:pointer; display:flex; align-items:center; justify-content:center;}
-  .key:active{background:var(--sun-soft);}
-  .key.clear{font-size:14px; color:var(--ink-soft);}
-  .field{margin-bottom:16px;}
-  .field label{display:block; font-size:13px; color:var(--ink-soft); font-weight:600; margin-bottom:6px;}
-  .field input[type=number],.field input[type=text]{width:100%; padding:14px 16px; border-radius:14px; border:2px solid var(--sky-deep); font-family:'Kanit',sans-serif; font-size:18px; font-weight:600; color:var(--ink); background:var(--sky);}
-  .field input:focus{outline:none; border-color:var(--sun);}
-  .switch-row{display:flex; align-items:center; justify-content:space-between; padding:14px 16px; background:var(--sky); border-radius:16px; margin-bottom:14px;}
-  .switch-row .txt{font-size:14px; font-weight:600;}
-  .switch-row .sub{font-size:12px; color:var(--ink-soft); font-weight:400; margin-top:2px;}
-  .switch{width:50px; height:30px; border-radius:20px; background:#C9D3E0; position:relative; cursor:pointer; flex-shrink:0; margin-left:14px; transition:background .15s;}
-  .switch.on{background:var(--grass);}
-  .switch .knob{width:24px; height:24px; border-radius:50%; background:#fff; position:absolute; top:3px; left:3px; transition:left .15s; box-shadow:0 2px 4px rgba(0,0,0,0.2);}
-  .switch.on .knob{left:23px;}
-  .divider{height:1px; background:var(--sky-deep); margin:18px 0;}
-  .activity{display:flex; align-items:center; justify-content:space-between; background:var(--sky); border-radius:16px; padding:14px 16px; margin-bottom:10px; gap:10px;}
-  .activity .txt{font-size:14px; font-weight:600;}
-  .req-item{background:var(--sky); border-radius:16px; padding:14px 16px; margin-bottom:10px;}
-  .req-item .txt{font-weight:600; font-size:14px; margin-bottom:10px;}
-  .banner{background:var(--sun-soft); border-radius:16px; padding:12px 16px; margin-bottom:16px; font-size:13px; font-weight:600; color:#6B4E00; display:flex; align-items:center; gap:10px;}
-  .banner.blue{background:var(--sky-deep); color:var(--ink);}
-  .locked-face{display:flex; flex-direction:column; align-items:center; margin:10px 0 22px;}
-  .back-link{font-size:14px; color:var(--ink-soft); font-weight:600; cursor:pointer; display:inline-flex; align-items:center; gap:4px; margin-bottom:16px;}
-  .hidden{display:none !important;}
-  .stack > * + *{margin-top:12px;}
-  .center{text-align:center;}
-  .muted{color:var(--ink-soft); font-size:13px;}
-  .role-card{background:var(--sky); border-radius:18px; padding:18px; margin-bottom:12px; cursor:pointer; border:2px solid transparent;}
-  .role-card:active{border-color:var(--sun);}
-  .role-card .ttl{font-family:'Kanit',sans-serif; font-weight:600; font-size:16px; margin-bottom:4px;}
-  .icon-mini{width:34px; height:34px; border-radius:10px; border:none; background:var(--sky-deep); display:flex; align-items:center; justify-content:center; cursor:pointer; font-size:15px;}
-  .foot-link{text-align:center; margin-top:18px;}
-  .foot-link a{color:var(--ink-soft); font-size:12px; text-decoration:underline; cursor:pointer;}
+  :root{\n    --sky:#EAF4FF; --sky-deep:#D6EAFF; --ink:#25344A; --ink-soft:#5B6B84;\n    --sun:#FFB100; --sun-soft:#FFE3A8; --grass:#3FA772; --grass-soft:#CDEEDD;\n    --coral:#FF6B5D; --coral-soft:#FFD9D4; --card:#FFFFFF; --shadow: 0 10px 30px rgba(37,52,74,0.10);\n  }\n  *{box-sizing:border-box; -webkit-tap-highlight-color:transparent;}\n  html,body{height:100%; margin:0;}\n  body{\n    font-family:'Sarabun',sans-serif;\n    background: radial-gradient(circle at 15% -10%, var(--sky-deep) 0%, transparent 45%),\n      radial-gradient(circle at 100% 10%, var(--sun-soft) 0%, transparent 40%), var(--sky);\n    color:var(--ink); min-height:100vh; display:flex; align-items:center; justify-content:center;\n    padding:20px; overflow-x:hidden;\n  }\n  h1,h2,h3,.display{font-family:'Kanit',sans-serif; font-weight:700; margin:0;}\n  .app{width:100%; max-width:460px;}\n  .card{background:var(--card); border-radius:28px; box-shadow:var(--shadow); padding:28px 24px; position:relative;}\n  .eyebrow{font-family:'Kanit',sans-serif; font-weight:600; font-size:13px; letter-spacing:0.5px; color:var(--ink-soft); margin-bottom:4px;}\n  .btn{font-family:'Kanit',sans-serif; font-weight:600; font-size:16px; border:none; border-radius:16px; padding:14px 20px; cursor:pointer; transition:transform .12s ease; width:100%;}\n  .btn:active{transform:scale(0.97);}\n  .btn-primary{background:var(--sun); color:#3A2900; box-shadow:0 6px 16px rgba(255,177,0,0.35);}\n  .btn-secondary{background:var(--sky-deep); color:var(--ink);}\n  .btn-ghost{background:transparent; color:var(--ink-soft); box-shadow:none; text-decoration:underline;}\n  .btn-danger{background:var(--coral-soft); color:#8A2A20;}\n  .btn-success{background:var(--grass-soft); color:#1F5C40;}\n  .row{display:flex; gap:10px;}\n  .top-row{display:flex; align-items:center; justify-content:space-between; margin-bottom:18px;}\n  .icon-btn{width:42px; height:42px; border-radius:14px; border:none; background:var(--sky-deep); display:flex; align-items:center; justify-content:center; cursor:pointer; position:relative;}\n  .badge{position:absolute; top:-6px; right:-6px; background:var(--coral); color:#fff; font-size:11px; font-weight:700; border-radius:10px; min-width:20px; height:20px; display:flex; align-items:center; justify-content:center; padding:0 5px; font-family:'Kanit',sans-serif;}\n  .gauge-wrap{display:flex; flex-direction:column; align-items:center; margin:6px 0 20px;}\n  .gauge-time{font-family:'Kanit',sans-serif; font-weight:700; font-size:34px; margin-top:14px;}\n  .gauge-label{color:var(--ink-soft); font-size:14px; margin-top:2px;}\n  .pill{display:inline-flex; align-items:center; gap:6px; background:var(--grass-soft); color:#1F5C40; font-family:'Kanit',sans-serif; font-weight:600; font-size:13px; padding:6px 12px; border-radius:999px; margin-top:10px;}\n  .pin-dots{display:flex; justify-content:center; gap:14px; margin:22px 0;}\n  .pin-dot{width:16px; height:16px; border-radius:50%; background:var(--sky-deep); transition:background .15s;}\n  .pin-dot.filled{background:var(--sun);}\n  .keypad{display:grid; grid-template-columns:repeat(3,1fr); gap:12px;}\n  .key{aspect-ratio:1; border-radius:18px; border:none; background:var(--sky-deep); font-family:'Kanit',sans-serif; font-weight:600; font-size:22px; color:var(--ink); cursor:pointer; display:flex; align-items:center; justify-content:center;}\n  .key:active{background:var(--sun-soft);}\n  .key.clear{font-size:14px; color:var(--ink-soft);}\n  .field{margin-bottom:16px;}\n  .field label{display:block; font-size:13px; color:var(--ink-soft); font-weight:600; margin-bottom:6px;}\n  .field input[type=number],.field input[type=text]{width:100%; padding:14px 16px; border-radius:14px; border:2px solid var(--sky-deep); font-family:'Kanit',sans-serif; font-size:18px; font-weight:600; color:var(--ink); background:var(--sky);}\n  .field input:focus{outline:none; border-color:var(--sun);}\n  .switch-row{display:flex; align-items:center; justify-content:space-between; padding:14px 16px; background:var(--sky); border-radius:16px; margin-bottom:14px;}\n  .switch-row .txt{font-size:14px; font-weight:600;}\n  .switch-row .sub{font-size:12px; color:var(--ink-soft); font-weight:400; margin-top:2px;}\n  .switch{width:50px; height:30px; border-radius:20px; background:#C9D3E0; position:relative; cursor:pointer; flex-shrink:0; margin-left:14px; transition:background .15s;}\n  .switch.on{background:var(--grass);}\n  .switch .knob{width:24px; height:24px; border-radius:50%; background:#fff; position:absolute; top:3px; left:3px; transition:left .15s; box-shadow:0 2px 4px rgba(0,0,0,0.2);}\n  .switch.on .knob{left:23px;}\n  .divider{height:1px; background:var(--sky-deep); margin:18px 0;}\n  .activity{display:flex; align-items:center; justify-content:space-between; background:var(--sky); border-radius:16px; padding:14px 16px; margin-bottom:10px; gap:10px;}\n  .activity .txt{font-size:14px; font-weight:600;}\n  .req-item{background:var(--sky); border-radius:16px; padding:14px 16px; margin-bottom:10px;}\n  .req-item .txt{font-weight:600; font-size:14px; margin-bottom:10px;}\n  .banner{background:var(--sun-soft); border-radius:16px; padding:12px 16px; margin-bottom:16px; font-size:13px; font-weight:600; color:#6B4E00; display:flex; align-items:center; gap:10px;}\n  .banner.blue{background:var(--sky-deep); color:var(--ink);}\n  .locked-face{display:flex; flex-direction:column; align-items:center; margin:10px 0 22px;}\n  .back-link{font-size:14px; color:var(--ink-soft); font-weight:600; cursor:pointer; display:inline-flex; align-items:center; gap:4px; margin-bottom:16px;}\n  .hidden{display:none !important;}\n  .stack > * + *{margin-top:12px;}\n  .center{text-align:center;}\n  .muted{color:var(--ink-soft); font-size:13px;}\n  .role-card{background:var(--sky); border-radius:18px; padding:18px; margin-bottom:12px; cursor:pointer; border:2px solid transparent;}\n  .role-card:active{border-color:var(--sun);}\n  .role-card .ttl{font-family:'Kanit',sans-serif; font-weight:600; font-size:16px; margin-bottom:4px;}\n  .icon-mini{width:34px; height:34px; border-radius:10px; border:none; background:var(--sky-deep); display:flex; align-items:center; justify-content:center; cursor:pointer; font-size:15px;}\n  .foot-link{text-align:center; margin-top:18px;}\n  .foot-link a{color:var(--ink-soft); font-size:12px; text-decoration:underline; cursor:pointer;}\n
 </style>
+
+<script src="https://www.gstatic.com/firebasejs/10.7.1/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.7.1/firebase-firestore-compat.js"></script>
+
 </head>
 <body>
-<div class="app"><div class="card" id="cardRoot"><div class="center muted">กำลังโหลด...</div></div></div>
+<div class="app"><div class="card" id="cardRoot"><div class="center muted">กำลังเชื่อมต่อฐานข้อมูล...</div></div></div>
+
 <script>
+// กำหนดค่านำเข้า Firebase ของโปรเจกต์ของคุณ
+const firebaseConfig = {
+  apiKey: "AIzaSyDLY4se6JEcyZaHBTuM7b6p8-5WCYfeySM",
+  authDomain: "screen-time-guard.firebaseapp.com",
+  projectId: "screen-time-guard",
+  storageBucket: "screen-time-guard.firebasestorage.app",
+  messagingSenderId: "581618919357",
+  appId: "1:581618919357:web:3be649b64b611e35ee34d4",
+  measurementId: "G-P8XNJB83Y5"
+};
+
+// เริ่มต้นเปิดระบบ Firebase
+firebase.initializeApp(firebaseConfig);
+const db = firebase.firestore();
+
 const CONFIG_KEY='guard-config-v2', DAYSTATE_KEY='guard-daystate-v2', ROLE_KEY='guard-role-v2';
 let role=null, config=null, daystate=null;
 let localDelta=0, tickHandle=null, syncHandle=null;
@@ -103,19 +54,29 @@ function todayStr(){const d=new Date(); return d.getFullYear()+'-'+String(d.getM
 function defaultConfig(){return {setupDone:false,pin:'',dailyLimitMinutes:60,enabled:true,activities:DEFAULT_ACTIVITIES.slice()};}
 function defaultDaystate(){return {date:todayStr(),usedSeconds:0,bonusSeconds:0,requests:[]};}
 
+// ฟังก์ชันดึงค่าจากฐานข้อมูล Firebase ส่วนกลาง
 async function getShared(key,def){
-  try{ const r=await window.storage.get(key,true); return r&&r.value?JSON.parse(r.value):def; }
-  catch(e){ return def; }
+  try{ 
+    const doc = await db.collection('app_state').doc(key).get();
+    return doc.exists && doc.data().value ? JSON.parse(doc.data().value) : def;
+  }
+  catch(e){ console.error('Firebase read error:', e); return def; }
 }
+
+// ฟังก์ชันบันทึกค่าลงฐานข้อมูล Firebase ส่วนกลาง
 async function setShared(key,val){
-  try{ await window.storage.set(key,JSON.stringify(val),true); }catch(e){ console.error('save fail',e); }
+  try{ 
+    await db.collection('app_state').doc(key).set({ value: JSON.stringify(val) }); 
+  }catch(e){ console.error('Firebase write error:',e); }
 }
+
+// ฟังก์ชันเก็บค่าจำเพาะเครื่อง (แยกบทบาท โทรศัพท์/ไอแพด ออกจากกัน)
 async function getLocal(key,def){
-  try{ const r=await window.storage.get(key,false); return r&&r.value?JSON.parse(r.value):def; }
+  try{ const r=localStorage.getItem(key); return r?JSON.parse(r):def; }
   catch(e){ return def; }
 }
 async function setLocal(key,val){
-  try{ await window.storage.set(key,JSON.stringify(val),false); }catch(e){}
+  try{ localStorage.setItem(key,JSON.stringify(val)); }catch(e){}
 }
 
 function rolloverDaystate(ds){
@@ -134,9 +95,11 @@ async function init(){
   role = await getLocal(ROLE_KEY,null);
   config = await getShared(CONFIG_KEY, defaultConfig());
   daystate = rolloverDaystate(await getShared(DAYSTATE_KEY, defaultDaystate()));
+  
   if(!role){ currentScreen='roleSelect'; render(); return; }
   currentScreen = !config.setupDone ? 'onboarding' : (role==='child' ? 'home' : 'parentHome');
   render();
+  
   if(role==='child') startChildLoops();
   if(role==='parent') startParentLoops();
 }
@@ -148,34 +111,49 @@ function startChildLoops(){
     if(config.enabled && !isLocked() && document.visibilityState==='visible'){ localDelta+=1; }
     render(true);
   },1000);
+  
+  // ฟังการเปลี่ยนแปลงจาก Real-time Database สำหรับเครื่องลูกด้วย
+  db.collection('app_state').doc(CONFIG_KEY).onSnapshot(doc => {
+    if(doc.exists) { config = JSON.parse(doc.data().value); render(); }
+  });
+  
   syncHandle=setInterval(syncChild,5000);
 }
+
 function startParentLoops(){
   stopLoops();
-  syncHandle=setInterval(async ()=>{
-    config = await getShared(CONFIG_KEY, config);
-    daystate = rolloverDaystate(await getShared(DAYSTATE_KEY, daystate));
-    if(currentScreen==='parentHome'||currentScreen==='requests') render();
-  },12000);
+  
+  // ใช้ระบบ Real-time Listener ของ Firebase ทำให้ฝั่งพ่อแม่เห็นข้อมูลอัปเดตจากไอแพดทันที ไม่ต้องกดรีเฟรชเองบ่อยๆ
+  db.collection('app_state').doc(CONFIG_KEY).onSnapshot(doc => {
+    if(doc.exists) { config = JSON.parse(doc.data().value); if(currentScreen==='parentHome'||currentScreen==='requests') render(); }
+  });
+  db.collection('app_state').doc(DAYSTATE_KEY).onSnapshot(doc => {
+    if(doc.exists) { daystate = rolloverDaystate(JSON.parse(doc.data().value)); if(currentScreen==='parentHome'||currentScreen==='requests') render(); }
+  });
 }
+
 function stopLoops(){ if(tickHandle) clearInterval(tickHandle); if(syncHandle) clearInterval(syncHandle); }
 
 async function syncChild(){
-  const fresh = rolloverDaystate(await getShared(DAYSTATE_KEY, daystate));
+  const doc = await db.collection('app_state').doc(DAYSTATE_KEY).get();
+  let fresh = doc.exists && doc.data().value ? JSON.parse(doc.data().value) : defaultDaystate();
+  fresh = rolloverDaystate(fresh);
   fresh.usedSeconds += localDelta;
   localDelta=0;
   daystate = fresh;
   await setShared(DAYSTATE_KEY, daystate);
-  const freshCfg = await getShared(CONFIG_KEY, config);
-  config = freshCfg;
   render();
 }
+
 async function pushDaystate(mutator){
-  let fresh = rolloverDaystate(await getShared(DAYSTATE_KEY, daystate));
+  const doc = await db.collection('app_state').doc(DAYSTATE_KEY).get();
+  let fresh = doc.exists && doc.data().value ? JSON.parse(doc.data().value) : defaultDaystate();
+  fresh = rolloverDaystate(fresh);
   mutator(fresh);
   daystate = fresh;
   await setShared(DAYSTATE_KEY, daystate);
 }
+
 async function pushConfig(mutator){
   let fresh = await getShared(CONFIG_KEY, config);
   mutator(fresh);
@@ -270,10 +248,10 @@ function screenRoleSelect(){
       <div class="muted">จับเวลาหน้าจอ ล็อคเมื่อหมดเวลา</div>
     </div>
     <div class="role-card" id="pickParent">
-      <div class="ttl">👨‍👩‍👧 โทรศัพท์ผู้ปกครอง</div>
+      <div class="ttl">👨‍👩‍👧 โโทรศัพท์ผู้ปกครอง</div>
       <div class="muted">ควบคุม/อนุมัติเวลาเพิ่มจากระยะไกล</div>
     </div>
-    <p class="muted" style="font-size:12px;">เลือกได้ทั้งสองอย่างบนคนละเครื่อง ข้อมูลจะซิงค์กันอัตโนมัติ</p>
+    <p class="muted" style="font-size:12px;">เลือกได้ทั้งสองอย่างบนคนละเครื่อง ข้อมูลจะซิงค์กันอัตโนมัติผ่าน Firebase</p>
   </div>`;
 }
 function bindRoleSelect(){
@@ -518,53 +496,4 @@ function bindParentHome(){
   document.getElementById('btnResetTodayP').onclick=async ()=>{ await pushDaystate(d=>d.usedSeconds=0); render(); };
   document.getElementById('btnChangePinP').onclick=async ()=>{
     const p1=prompt('ตั้งรหัสใหม่ (4 หลัก)');
-    if(!p1||!/^\d{4}$/.test(p1)){ if(p1!==null) alert('กรุณาใส่รหัส 4 หลัก'); return; }
-    await pushConfig(c=>c.pin=p1); alert('เปลี่ยนรหัสแล้วค่ะ');
-  };
-  document.getElementById('btnSwitchToChild').onclick=async ()=>{ role='child'; await setLocal(ROLE_KEY,role); init(); };
-}
-
-/* screens that both roles reach share the requests screen; route back target depends on role */
-const _origBindRequestsBack = null;
-
-/* ---------- manage activities (parent-editable list) ---------- */
-function screenManageActivities(){
-  const acts = config.activities || [];
-  return `<div class="back-link" id="btnBack">← กลับ</div><h2 style="margin-bottom:6px;">จัดการรายการกิจกรรม</h2>
-    <p class="muted" style="margin-bottom:16px;">รายการนี้จะแสดงให้ลูกเลือกตอนขอเวลาเพิ่ม</p>
-    ${acts.map(a=>`<div class="activity"><div class="txt">${a.label} <span style="color:var(--grass); font-weight:700;">+${a.minutes} นาที</span></div>
-      <button class="icon-mini" data-del="${a.id}">🗑️</button></div>`).join('')}
-    ${acts.length===0?'<p class="muted">ยังไม่มีรายการ เพิ่มด้านล่างได้เลยค่ะ</p>':''}
-    <div class="divider"></div>
-    <div class="field"><label>ชื่อกิจกรรมใหม่</label><input type="text" id="newActLabel" placeholder="เช่น รดน้ำต้นไม้"></div>
-    <div class="field"><label>ให้เวลาเพิ่ม (นาที)</label><input type="number" inputmode="numeric" id="newActMin" value="10"></div>
-    <button class="btn btn-primary" id="btnAddAct">➕ เพิ่มกิจกรรม</button>`;
-}
-function bindManageActivities(){
-  document.getElementById('btnBack').onclick=()=>goto(role==='parent'?'parentHome':'settings');
-  document.querySelectorAll('[data-del]').forEach(b=>{
-    b.onclick=async ()=>{ const id=b.dataset.del; await pushConfig(c=>{ c.activities=(c.activities||[]).filter(a=>a.id!==id); }); render(); };
-  });
-  document.getElementById('btnAddAct').onclick=async ()=>{
-    const label=document.getElementById('newActLabel').value.trim();
-    const mins=parseInt(document.getElementById('newActMin').value,10);
-    if(!label){ alert('กรุณาพิมพ์ชื่อกิจกรรม'); return; }
-    if(!mins||mins<1){ alert('กรุณาระบุนาทีที่ต้องการ'); return; }
-    await pushConfig(c=>{ if(!c.activities) c.activities=[]; c.activities.push({id:'a'+Date.now(),label,minutes:mins}); });
-    render();
-  };
-}
-
-/* patch requests screen back button target based on role */
-const _screenRequestsOrig = screenRequests;
-screenRequests = function(){ return _screenRequestsOrig(); };
-const _bindRequestsOrig = bindRequests;
-bindRequests = function(){
-  _bindRequestsOrig();
-  document.getElementById('btnBack').onclick = ()=> goto(role==='parent' ? 'parentHome' : 'home');
-};
-
-init();
-</script>
-</body>
-</html>
+    if(!p1||!/^\d{4}$/.test(p1)){ if(p1!==null)
