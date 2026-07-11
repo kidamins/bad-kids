@@ -109,6 +109,7 @@ let pinBuffer='', pinContext=null;
 let currentScreen='loading';
 let obStep='welcome', obBuffer='', obFirstPin='';
 let roleClaimBuffer='';
+let pendingRole=null; // role the person picked, not yet committed until family+PIN checks pass
 let customReqLabel='', customReqMin=15;
 let familyInputCode='', familyError='';
 
@@ -167,6 +168,16 @@ function remaining(){ return Math.max(0,totalAllowed()-usedTotal()); }
 function isLocked(){ return role==='child' && config.enabled && remaining()<=0; }
 function fmt(sec){ sec=Math.max(0,Math.round(sec)); const m=Math.floor(sec/60),s=sec%60; return String(m).padStart(2,'0')+':'+String(s).padStart(2,'0'); }
 
+// If setup finishes on the *other* paired device while this one is still
+// sitting on the onboarding wizard, jump this device into its real home
+// screen too instead of leaving it stuck.
+function maybeLeaveOnboarding(){
+  if(currentScreen==='onboarding' && config && config.setupDone){
+    currentScreen = role==='child' ? 'home' : 'parentHome';
+    if(role==='child') startChildLoops(); else startParentLoops();
+  }
+}
+
 /* ---------- init ---------- */
 async function init(){
   role = await getLocal(ROLE_KEY,null);
@@ -194,7 +205,7 @@ function startChildLoops(){
   },1000);
 
   unsubConfig = onSnapshot(doc(db, "app_state", configDocKey()), (snapshot) => {
-    if(snapshot.exists()) { config = JSON.parse(snapshot.data().value); render(); }
+    if(snapshot.exists()) { config = JSON.parse(snapshot.data().value); maybeLeaveOnboarding(); render(); }
   });
   syncHandle=setInterval(syncChild,5000);
 }
@@ -202,7 +213,7 @@ function startChildLoops(){
 function startParentLoops(){
   stopLoops();
   unsubConfig = onSnapshot(doc(db, "app_state", configDocKey()), (snapshot) => {
-    if(snapshot.exists()) { config = JSON.parse(snapshot.data().value); render(); }
+    if(snapshot.exists()) { config = JSON.parse(snapshot.data().value); maybeLeaveOnboarding(); render(); }
   });
   unsubDaystate = onSnapshot(doc(db, "app_state", daystateDocKey()), (snapshot) => {
     if(snapshot.exists()) { daystate = rolloverDaystate(JSON.parse(snapshot.data().value)); render(); }
@@ -248,9 +259,22 @@ window.addEventListener('beforeunload', ()=>{ if(role==='child') syncChild(); })
 
 function goto(s){ currentScreen=s; render(); }
 
+// Lets someone re-pick this device's role (e.g. for testing both sides in
+// the same browser, or if a device was set up wrong). Always PIN-gated
+// since it's reachable from the parent's own screen too.
+async function resetDevice(){
+  if(!confirm('เปลี่ยนบทบาทอุปกรณ์นี้ใหม่? อุปกรณ์นี้จะออกจากครอบครัวปัจจุบัน (ข้อมูลบนคลาวด์จะไม่ถูกลบ)')) return;
+  stopLoops();
+  await setLocal(ROLE_KEY,null);
+  await setLocal(FAMILY_KEY,null);
+  role=null; familyCode=null; config=null; daystate=null; pendingRole=null;
+  goto('roleSelect');
+}
+
 /* ---------- render router ---------- */
 function render(light){
   const root=document.getElementById('cardRoot');
+  const screenBeforeLockCheck = currentScreen;
   if(currentScreen==='roleSelect' || currentScreen==='familySetup'){
     // these screens don't need config/daystate yet
   } else if(!config||!daystate){
@@ -259,13 +283,16 @@ function render(light){
     daystate = rolloverDaystate(daystate);
     if(role==='child' && isLocked() && !['settings','pinpad'].includes(currentScreen)) currentScreen='locked';
   }
+  const screenJustChanged = currentScreen !== screenBeforeLockCheck;
 
-  if(light){
+  if(light && !screenJustChanged){
     if(currentScreen==='home'){
       const t=document.getElementById('gaugeTime'); if(t) t.textContent=fmt(remaining());
       const ring=document.getElementById('ringFg'); if(ring) updateRing(ring);
     }
-    return; // ticking must never blow away other screens (e.g. a form being filled in)
+    // otherwise: leave whatever screen the person is on untouched (e.g. a
+    // form being filled in) — a tick with nothing to show shouldn't redraw
+    return;
   }
   switch(currentScreen){
     case 'roleSelect': root.innerHTML=screenRoleSelect(); bindRoleSelect(); break;
@@ -344,13 +371,17 @@ function screenRoleSelect(){
   </div>`;
 }
 function bindRoleSelect(){
-  document.getElementById('pickChild').onclick=async ()=>{ role='child'; await setLocal(ROLE_KEY,role); goto('familySetup'); };
-  document.getElementById('pickParent').onclick=async ()=>{ role='parent'; await setLocal(ROLE_KEY,role); goto('familySetup'); };
+  // Role is only a *pending* choice here — not saved to this device yet.
+  // Claiming "parent" still has to pass the PIN check below once we know
+  // the family's config, so a child can't relaunch the app on their own
+  // device and simply declare themselves the parent.
+  document.getElementById('pickChild').onclick=()=>{ pendingRole='child'; goto('familySetup'); };
+  document.getElementById('pickParent').onclick=()=>{ pendingRole='parent'; goto('familySetup'); };
 }
 
 /* ---------- family pairing (keeps each family's data separate in the shared DB) ---------- */
 function screenFamilySetup(){
-  if(role==='parent'){
+  if(pendingRole==='parent'){
     const code = familyInputCode || makeFamilyCode();
     familyInputCode = code;
     return `<div class="stack center">
@@ -359,6 +390,7 @@ function screenFamilySetup(){
       <p class="muted">พิมพ์รหัสนี้ในไอแพดของลูกเพื่อจับคู่อุปกรณ์เข้าด้วยกัน</p>
       <div class="code-display">${escapeHtml(code)}</div>
       <button class="btn btn-primary" id="btnFamilyContinue">ใช้รหัสนี้ ดำเนินการต่อ</button>
+      <button class="btn btn-ghost" id="btnFamilyBack">← กลับ</button>
     </div>`;
   }
   return `<div class="stack">
@@ -369,12 +401,14 @@ function screenFamilySetup(){
       <input type="text" inputmode="numeric" id="familyCodeInput" placeholder="เช่น 483920" value="${escapeHtml(familyInputCode)}"></div>
     ${familyError?`<div class="err">${escapeHtml(familyError)}</div>`:''}
     <button class="btn btn-primary" id="btnFamilyContinue">ยืนยันรหัส</button>
+    <button class="btn btn-ghost" id="btnFamilyBack">← กลับ</button>
   </div>`;
 }
 function bindFamilySetup(){
+  document.getElementById('btnFamilyBack').onclick=()=>{ pendingRole=null; familyInputCode=''; familyError=''; goto('roleSelect'); };
   document.getElementById('btnFamilyContinue').onclick=async ()=>{
     let code;
-    if(role==='parent'){
+    if(pendingRole==='parent'){
       code=familyInputCode;
     } else {
       code=(document.getElementById('familyCodeInput').value||'').trim();
@@ -382,6 +416,16 @@ function bindFamilySetup(){
     }
     familyError=''; familyCode=code;
     await setLocal(FAMILY_KEY, familyCode);
+
+    // Load this family's config before committing the role. Claiming
+    // "parent" on a family that already set a PIN requires proving it.
+    config = await getShared(configDocKey(), defaultConfig());
+    if(pendingRole==='parent' && config.setupDone && config.pin){
+      goto('roleClaimPin');
+      return;
+    }
+    role=pendingRole; pendingRole=null;
+    await setLocal(ROLE_KEY,role);
     init();
   };
 }
@@ -395,10 +439,10 @@ function screenRoleClaimPin(){
 }
 function bindRoleClaimPin(){
   bindKeypadInto({get:()=>roleClaimBuffer,set:(v)=>roleClaimBuffer=v}, async (val)=>{
-    if(val===config.pin){ role='parent'; await setLocal(ROLE_KEY,role); init(); }
-    else{ alert('รหัสไม่ถูกต้อง'); roleClaimBuffer=''; goto('roleSelect'); }
+    if(val===config.pin){ role='parent'; pendingRole=null; await setLocal(ROLE_KEY,role); init(); }
+    else{ alert('รหัสไม่ถูกต้อง'); roleClaimBuffer=''; pendingRole=null; familyCode=null; await setLocal(FAMILY_KEY,null); goto('roleSelect'); }
   });
-  document.getElementById('btnCancelClaim').onclick=()=>{ roleClaimBuffer=''; goto('roleSelect'); };
+  document.getElementById('btnCancelClaim').onclick=async ()=>{ roleClaimBuffer=''; pendingRole=null; familyCode=null; await setLocal(FAMILY_KEY,null); goto('roleSelect'); };
 }
 
 /* ---------- onboarding ---------- */
@@ -499,7 +543,8 @@ function screenSettings(){
     <button class="btn btn-secondary" id="btnManageAct">📝 จัดการรายการกิจกรรม</button>
     <div class="divider"></div>
     <button class="btn btn-success" id="btnAddBonus">➕ เพิ่มเวลาให้วันนี้ 10 นาที</button>
-    <button class="btn btn-secondary" id="btnResetToday" style="margin-top:10px;">รีเซ็ตเวลาที่ใช้วันนี้เป็น 0</button>`;
+    <button class="btn btn-secondary" id="btnResetToday" style="margin-top:10px;">รีเซ็ตเวลาที่ใช้วันนี้เป็น 0</button>
+    <div class="foot-link"><a id="btnResetDevice">เปลี่ยนบทบาทอุปกรณ์นี้ใหม่</a></div>`;
 }
 function bindSettings(){
   document.getElementById('btnBack').onclick=()=>goto('home');
@@ -512,6 +557,7 @@ function bindSettings(){
   document.getElementById('btnManageAct').onclick=()=>{ goto('manageActivities'); };
   document.getElementById('btnAddBonus').onclick=async ()=>{ await pushDaystate(d=>d.bonusSeconds+=10*60); };
   document.getElementById('btnResetToday').onclick=async ()=>{ await pushDaystate(d=>d.usedSeconds=0); localDelta=0; alert('รีเซ็ตเวลาแล้วค่ะ'); };
+  document.getElementById('btnResetDevice').onclick=resetDevice;
 }
 
 function screenRequests(){
@@ -587,7 +633,8 @@ function screenParentHome(){
     <div class="divider"></div>
     <button class="btn btn-success" id="btnAddBonusP">➕ เพิ่มเวลาให้ทันที 10 นาที</button>
     <button class="btn btn-secondary" id="btnResetTodayP" style="margin-top:10px;">รีเซ็ตเวลาใช้ไปวันนี้ให้เป็น 0</button>
-    <div class="foot-link"><a id="btnSwitchToChild">เปลี่ยนเครื่องนี้เป็นไอแพดของลูก</a></div>`;
+    <div class="foot-link"><a id="btnSwitchToChild">เปลี่ยนเครื่องนี้เป็นไอแพดของลูก</a></div>
+    <div class="foot-link"><a id="btnResetDeviceP">เปลี่ยนบทบาทอุปกรณ์นี้ใหม่ทั้งหมด</a></div>`;
 }
 function bindParentHome(){
   document.getElementById('switchEnabledP').onclick=async ()=>{ await pushConfig(c=>c.enabled=!c.enabled); };
@@ -606,6 +653,7 @@ function bindParentHome(){
       role='child'; await setLocal(ROLE_KEY,role); init();
     }
   };
+  document.getElementById('btnResetDeviceP').onclick=resetDevice;
 }
 
 /* ---------- manage activities ---------- */
