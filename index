@@ -109,3 +109,4 @@ document.getElementById("t1").onclick=()=>{mode=1;start()};
 document.getElementById("t2").onclick=()=>{mode=2;draw()};
 start();
 </script></body></html>
+
